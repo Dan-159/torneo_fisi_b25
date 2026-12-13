@@ -1,4 +1,4 @@
-/* TorneoUNMSM — Interfaz Web Exacta estilo Betano (Tema Claro #F1F2F5 + Topbar Naranja #F04E00 + Botón Verde #00A85B) */
+/* Torneo FISI — Interfaz Web estilo Betano (Tema Claro #F1F2F5 + Topbar Naranja #F04E00 + Botón Verde #00A85B) */
 @font-face {
   font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap;
   src: url('/fonts/inter-latin-ext-var.woff2') format('woff2');
@@ -834,3 +834,98 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .bt-sb-team-name { font-size: 13.5px; }
 }
+
+/* ================================================================ PLANTILLAS, MERCADO DE FICHAJES Y OFERTAS */
+.bt-bell-btn {
+  position: relative;
+  height: 32px; min-width: 34px; padding: 0 9px; border-radius: 4px;
+  background: rgba(0, 0, 0, .18); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 11.5px; font-weight: 800;
+}
+.bt-bell-btn:hover { background: rgba(0, 0, 0, .3); }
+.bt-bell-badge {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: #fff; color: var(--orange);
+  font-size: 10.5px; font-weight: 900; display: inline-grid; place-items: center;
+}
+
+.roster-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-sm);
+}
+.roster-hdr {
+  width: 100%; min-height: 52px; padding: 10px 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: #fff; text-align: left;
+}
+.roster-hdr:hover { background: #fafbfc; }
+.roster-body {
+  border-top: 1px solid var(--border); padding: 8px 12px 12px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.player-row {
+  width: 100%; min-height: 44px; padding: 8px 12px;
+  border-radius: 10px; border: 1px solid var(--border); background: #fafbfc;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  text-align: left; transition: background .1s, border-color .1s;
+}
+.player-row:hover { background: var(--card-hover); border-color: var(--border-dark); }
+.player-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.player-dorsal {
+  min-width: 26px; height: 26px; border-radius: 6px;
+  background: var(--card-2); border: 1px solid var(--border-dark);
+  font-size: 11px; font-weight: 800; color: var(--muted);
+  display: inline-grid; place-items: center; flex-shrink: 0;
+}
+
+/* Insignias de rol y estado de fichajes (siempre con texto y contraste >= 4.5:1) */
+.pill-cap {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 800;
+  border: 1.5px solid var(--orange); color: #c2410c; background: var(--orange-soft);
+}
+.pill-free {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 800;
+  border: 1.5px solid var(--green); color: #047857; background: #ecfdf5;
+}
+.pill-warn {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 800;
+  border: 1px solid #f59e0b; color: #92400e; background: #fffbeb;
+}
+
+.offer-st {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 99px;
+  font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .2px;
+}
+.offer-st.Pendiente { background: #f3f4f6; border: 1px solid #9ca3af; color: #374151; }
+.offer-st.Aceptada  { background: #ecfdf5; border: 1px solid #10b981; color: #047857; }
+.offer-st.Rechazada { background: #fef2f2; border: 1px solid #ef4444; color: #b91c1c; }
+.offer-st.Cancelada,
+.offer-st.Expirada,
+.offer-st.Anulada   { background: #f3f4f6; border: 1px solid #d1d5db; color: #6b7280; text-decoration: line-through; }
+
+.offer-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 12px; box-shadow: var(--shadow-sm);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.offer-action-wrap {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0;
+}
+.btn-offer-dis:disabled { opacity: .38; cursor: not-allowed; }
+.offer-reason { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.25; }
+
+.market-banner {
+  background: var(--card); border: 1px solid var(--border);
+  border-left: 4px solid var(--orange); border-radius: 10px; padding: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.market-banner.closed { border-left-color: #6b7280; }
+.notif-row {
+  padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: #fff;
+  font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start;
+}
+.notif-row.unread { background: var(--orange-soft); border-color: #fdba74; }

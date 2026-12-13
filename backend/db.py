@@ -1,4 +1,4 @@
-"""Base de datos SQLite (WAL) y sembrado demo editable para TorneoUNMSM."""
+"""Base de datos SQLite (WAL) y sembrado demo editable para Torneo FISI."""
 from __future__ import annotations
 
 import base64
@@ -21,7 +21,7 @@ BACKUP_DIR = BASE_DIR / "backups"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS torneo_config (
     id                  INTEGER PRIMARY KEY CHECK (id = 1),
-    nombre              TEXT NOT NULL DEFAULT 'Liga CS UNMSM 2026',
+    nombre              TEXT NOT NULL DEFAULT 'Torneo FISI 2026',
     subtitulo           TEXT NOT NULL DEFAULT 'Torneo de Facultad · Predicciones con saldo virtual',
     saldo_inicial       REAL NOT NULL DEFAULT 100.0,
     dominio_permitido   TEXT NOT NULL DEFAULT '@unmsm.edu.pe',
@@ -30,6 +30,16 @@ CREATE TABLE IF NOT EXISTS torneo_config (
     cupos_clasificacion INTEGER NOT NULL DEFAULT 4,
     margen_casa         REAL NOT NULL DEFAULT 0.06,
     auth_secret         TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mercado_config (
+    id                  INTEGER PRIMARY KEY CHECK (id = 1),
+    abierto             INTEGER NOT NULL DEFAULT 0,
+    cierra_en           TEXT,
+    plantilla_min       INTEGER NOT NULL DEFAULT 5,
+    plantilla_max       INTEGER NOT NULL DEFAULT 12,
+    expira_horas        INTEGER NOT NULL DEFAULT 48,
+    enfriamiento_horas  INTEGER NOT NULL DEFAULT 24
 );
 
 CREATE TABLE IF NOT EXISTS usuarios (
@@ -67,32 +77,37 @@ CREATE TABLE IF NOT EXISTS equipos (
 
 CREATE TABLE IF NOT EXISTS jugadores (
     id          INTEGER PRIMARY KEY,
-    equipo_id   INTEGER NOT NULL REFERENCES equipos(id) ON DELETE CASCADE,
+    equipo_id   INTEGER REFERENCES equipos(id) ON DELETE SET NULL,
     nombre      TEXT NOT NULL,
     posicion    TEXT NOT NULL DEFAULT 'Mediocampista', -- Delantero | Mediocampista | Defensa | Arquero
-    cuota_base  REAL NOT NULL DEFAULT 3.0
+    dorsal      INTEGER,
+    cuota_base  REAL NOT NULL DEFAULT 3.0,
+    es_capitan  INTEGER NOT NULL DEFAULT 0,
+    usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS partidos (
-    id                  INTEGER PRIMARY KEY,
-    fase                TEXT NOT NULL DEFAULT 'Fecha 1',
-    jornada             INTEGER NOT NULL DEFAULT 1,
-    local_id            INTEGER NOT NULL REFERENCES equipos(id) ON DELETE CASCADE,
-    visitante_id        INTEGER NOT NULL REFERENCES equipos(id) ON DELETE CASCADE,
-    fecha_hora          TEXT NOT NULL,
-    cancha              TEXT NOT NULL DEFAULT 'Cancha FISI UNMSM',
-    estado              TEXT NOT NULL DEFAULT 'Abierto', -- Abierto | En vivo | Finalizado | Anulado
-    minuto              TEXT DEFAULT '',
-    goles_1t_local      INTEGER,
-    goles_1t_visitante  INTEGER,
-    goles_local         INTEGER,
-    goles_visitante     INTEGER,
-    autogoles_local     INTEGER NOT NULL DEFAULT 0,
-    autogoles_visitante INTEGER NOT NULL DEFAULT 0,
-    primer_gol          TEXT,
-    cuotas_json         TEXT NOT NULL DEFAULT '{}',
-    cuotas_manuales     INTEGER NOT NULL DEFAULT 0,
-    liquidado           INTEGER NOT NULL DEFAULT 0
+    id                      INTEGER PRIMARY KEY,
+    fase                    TEXT NOT NULL DEFAULT 'Fecha 1',
+    jornada                 INTEGER NOT NULL DEFAULT 1,
+    local_id                INTEGER NOT NULL REFERENCES equipos(id) ON DELETE CASCADE,
+    visitante_id            INTEGER NOT NULL REFERENCES equipos(id) ON DELETE CASCADE,
+    fecha_hora              TEXT NOT NULL,
+    cancha                  TEXT NOT NULL DEFAULT 'Cancha Principal FISI',
+    estado                  TEXT NOT NULL DEFAULT 'Abierto', -- Abierto | En vivo | Finalizado | Anulado
+    minuto                  TEXT DEFAULT '',
+    goles_1t_local          INTEGER,
+    goles_1t_visitante      INTEGER,
+    goles_local             INTEGER,
+    goles_visitante         INTEGER,
+    autogoles_local         INTEGER NOT NULL DEFAULT 0,
+    autogoles_visitante     INTEGER NOT NULL DEFAULT 0,
+    primer_gol              TEXT,
+    cuotas_json             TEXT NOT NULL DEFAULT '{}',
+    cuotas_manuales         INTEGER NOT NULL DEFAULT 0,
+    plantilla_local_json    TEXT,
+    plantilla_visitante_json TEXT,
+    liquidado               INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS goles_partido (
@@ -136,9 +151,49 @@ CREATE TABLE IF NOT EXISTS bonos_log (
     creado      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+CREATE TABLE IF NOT EXISTS ofertas_fichaje (
+    id                  INTEGER PRIMARY KEY,
+    equipo_ofertante_id INTEGER NOT NULL REFERENCES equipos(id) ON DELETE CASCADE,
+    capitan_id          INTEGER NOT NULL REFERENCES jugadores(id) ON DELETE CASCADE,
+    jugador_id          INTEGER NOT NULL REFERENCES jugadores(id) ON DELETE CASCADE,
+    equipo_origen_id    INTEGER REFERENCES equipos(id) ON DELETE SET NULL,
+    estado              TEXT NOT NULL DEFAULT 'Pendiente', -- Pendiente | Aceptada | Rechazada | Cancelada | Expirada | Anulada
+    mensaje             TEXT NOT NULL DEFAULT '',
+    motivo_rechazo      TEXT NOT NULL DEFAULT '',
+    creada_en           TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    vence_en            TEXT NOT NULL,
+    respondida_en       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS movimientos_fichaje (
+    id              INTEGER PRIMARY KEY,
+    jugador_id      INTEGER NOT NULL REFERENCES jugadores(id) ON DELETE CASCADE,
+    de_equipo_id    INTEGER REFERENCES equipos(id) ON DELETE SET NULL,
+    a_equipo_id     INTEGER REFERENCES equipos(id) ON DELETE SET NULL,
+    tipo            TEXT NOT NULL, -- fichaje | admin | liberacion | reversion
+    fecha           TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    oferta_id       INTEGER REFERENCES ofertas_fichaje(id) ON DELETE SET NULL,
+    nota            TEXT NOT NULL DEFAULT '',
+    revertido       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS notificaciones (
+    id          INTEGER PRIMARY KEY,
+    usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    tipo        TEXT NOT NULL,
+    mensaje     TEXT NOT NULL,
+    referencia  TEXT NOT NULL DEFAULT '',
+    leida       INTEGER NOT NULL DEFAULT 0,
+    fecha       TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
 CREATE INDEX IF NOT EXISTS ix_tickets_user ON tickets(user_id);
 CREATE INDEX IF NOT EXISTS ix_piernas_partido ON ticket_piernas(partido_id);
 CREATE INDEX IF NOT EXISTS ix_piernas_ticket ON ticket_piernas(ticket_id);
+CREATE INDEX IF NOT EXISTS ix_ofertas_jugador ON ofertas_fichaje(jugador_id, estado);
+CREATE INDEX IF NOT EXISTS ix_ofertas_equipo ON ofertas_fichaje(equipo_ofertante_id, estado);
+CREATE INDEX IF NOT EXISTS ix_movimientos_fecha ON movimientos_fichaje(id DESC);
+CREATE INDEX IF NOT EXISTS ix_notif_user ON notificaciones(usuario_id, leida, id DESC);
 """
 
 
@@ -173,12 +228,66 @@ def get_conn(immediate: bool = False):
         conn.close()
 
 
+def _migrar_jugadores_si_requiere(conn: sqlite3.Connection) -> None:
+    """Migra tabla jugadores antigua (equipo_id NOT NULL / sin es_capitan, usuario_id, dorsal) de forma segura."""
+    info = {r["name"]: dict(r) for r in conn.execute("PRAGMA table_info(jugadores)")}
+    necesita_rebuild = (
+        ("equipo_id" in info and int(info["equipo_id"].get("notnull", 0)) == 1)
+        or "es_capitan" not in info
+        or "usuario_id" not in info
+        or "dorsal" not in info
+    )
+    if not necesita_rebuild:
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            """CREATE TABLE jugadores_mig (
+                id          INTEGER PRIMARY KEY,
+                equipo_id   INTEGER REFERENCES equipos(id) ON DELETE SET NULL,
+                nombre      TEXT NOT NULL,
+                posicion    TEXT NOT NULL DEFAULT 'Mediocampista',
+                dorsal      INTEGER,
+                cuota_base  REAL NOT NULL DEFAULT 3.0,
+                es_capitan  INTEGER NOT NULL DEFAULT 0,
+                usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL
+            )"""
+        )
+        sel_dorsal = "dorsal" if "dorsal" in info else "NULL"
+        sel_cap = "es_capitan" if "es_capitan" in info else "0"
+        sel_usr = "usuario_id" if "usuario_id" in info else "NULL"
+        conn.execute(
+            f"""INSERT INTO jugadores_mig (id, equipo_id, nombre, posicion, dorsal, cuota_base, es_capitan, usuario_id)
+                SELECT id, equipo_id, nombre, posicion, {sel_dorsal}, cuota_base, {sel_cap}, {sel_usr}
+                FROM jugadores"""
+        )
+        conn.execute("DROP TABLE jugadores")
+        conn.execute("ALTER TABLE jugadores_mig RENAME TO jugadores")
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 def init_db() -> None:
     conn0 = connect()
     try:
         conn0.executescript(SCHEMA)
+        _migrar_jugadores_si_requiere(conn0)
+        conn0.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_jugadores_usuario ON jugadores(usuario_id) WHERE usuario_id IS NOT NULL"
+        )
+        conn0.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_un_capitan_por_equipo ON jugadores(equipo_id) WHERE es_capitan = 1 AND equipo_id IS NOT NULL"
+        )
     finally:
         conn0.close()
+
     with get_conn(immediate=True) as conn:
         cols_p = {r["name"] for r in conn.execute("PRAGMA table_info(partidos)")}
         if "autogoles_local" not in cols_p:
@@ -189,13 +298,30 @@ def init_db() -> None:
             conn.execute("ALTER TABLE partidos ADD COLUMN primer_gol TEXT")
         if "cuotas_manuales" not in cols_p:
             conn.execute("ALTER TABLE partidos ADD COLUMN cuotas_manuales INTEGER NOT NULL DEFAULT 0")
+        if "plantilla_local_json" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN plantilla_local_json TEXT")
+        if "plantilla_visitante_json" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN plantilla_visitante_json TEXT")
+
         if not conn.execute("SELECT 1 FROM torneo_config WHERE id=1").fetchone():
             conn.execute(
-                "INSERT INTO torneo_config (id, auth_secret) VALUES (1, ?)",
+                "INSERT INTO torneo_config (id, nombre, auth_secret) VALUES (1, 'Torneo FISI 2026', ?)",
                 (secrets.token_urlsafe(48),),
             )
+        else:
+            # Migrar nombre por defecto antiguo a Torneo FISI 2026 sin tocar nombres personalizados
+            conn.execute(
+                "UPDATE torneo_config SET nombre='Torneo FISI 2026' WHERE id=1 AND nombre IN ('Liga CS UNMSM 2026', 'Torneo UNMSM 2026')"
+            )
+
+        if not conn.execute("SELECT 1 FROM mercado_config WHERE id=1").fetchone():
+            conn.execute(
+                "INSERT INTO mercado_config (id, abierto, plantilla_min, plantilla_max, expira_horas, enfriamiento_horas) VALUES (1, 0, 5, 12, 48, 24)"
+            )
+
         if conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
             sembrar_demo(conn)
+
         # Asegurar que todos los partidos existentes tengan todos los mercados nuevos en cuotas_json
         base_pareja = motor_cuotas.calcular_cuotas_desde_lambdas(1.35, 1.35, [], [])
         for p in conn.execute("SELECT id, cuotas_json FROM partidos").fetchall():
@@ -213,8 +339,7 @@ def init_db() -> None:
 
 
 def sembrar_demo(conn: sqlite3.Connection) -> None:
-    """Siembra cuenta Admin desde variables de entorno + 6 equipos editables con jugadores y fechas de muestra."""
-    # Admin principal (leído desde variables de entorno; nunca hardcodeado en el repositorio)
+    """Siembra cuenta Admin desde variables de entorno + 6 equipos editables con jugadores, capitanes y agentes libres."""
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@unmsm.edu.pe").strip().lower()
     admin_name = os.environ.get("ADMIN_NAME", "Administrador").strip() or "Administrador"
     admin_pass = os.environ.get("ADMIN_PASSWORD", "").strip()
@@ -228,47 +353,50 @@ def sembrar_demo(conn: sqlite3.Connection) -> None:
         "INSERT OR IGNORE INTO usuarios (correo, nombre, password_hash, salt, rol, verificado, saldo) VALUES (?,?,?,?, 'admin', 1, 100.0)",
         (admin_email, admin_name, hash_password(admin_pass, salt), salt),
     )
-    # 4 usuarios demo para visualizar podio y ranking desde el inicio
+
     demos = [
         ("mateo.quispe@unmsm.edu.pe", "Mateo Quispe", 148.50),
         ("valeria.rojas@unmsm.edu.pe", "Valeria Rojas", 124.20),
         ("diego.huaman@unmsm.edu.pe", "Diego Huamán", 112.00),
         ("sofia.paredes@unmsm.edu.pe", "Sofía Paredes", 84.50),
     ]
+    demo_user_ids: list[int] = []
     for correo, nom, saldo in demos:
         s = secrets.token_hex(16)
-        conn.execute(
+        cur = conn.execute(
             "INSERT OR IGNORE INTO usuarios (correo, nombre, password_hash, salt, rol, verificado, saldo) VALUES (?,?,?,?, 'usuario', 1, ?)",
             (correo, nom, hash_password(secrets.token_urlsafe(12), s), s, saldo),
         )
+        if cur.lastrowid:
+            demo_user_ids.append(cur.lastrowid)
 
     if conn.execute("SELECT COUNT(*) FROM equipos").fetchone()[0] > 0:
         return
 
     equipos_demo = [
         ("Base 24 FC", "B24", "#ff5a00", [
-            ("Sebastián Ruiz", "Delantero"), ("Aldair Mendoza", "Mediocampista"),
-            ("Bruno Chávez", "Defensa"), ("Kevin Salazar", "Arquero"),
+            ("Sebastián Ruiz", "Delantero", 9), ("Aldair Mendoza", "Mediocampista", 10),
+            ("Bruno Chávez", "Defensa", 4), ("Kevin Salazar", "Arquero", 1),
         ]),
         ("Algoritmos United", "ALG", "#2563eb", [
-            ("Rodrigo Vera", "Delantero"), ("Nicolás Prado", "Mediocampista"),
-            ("Matías León", "Defensa"), ("Fabián Soto", "Arquero"),
+            ("Rodrigo Vera", "Delantero", 9), ("Nicolás Prado", "Mediocampista", 8),
+            ("Matías León", "Defensa", 5), ("Fabián Soto", "Arquero", 1),
         ]),
-        ("San Marcos Cyber", "CYB", "#10b981", [
-            ("Ángel Flores", "Delantero"), ("Cristian Díaz", "Mediocampista"),
-            ("Jair Paredes", "Defensa"), ("Óscar Cruz", "Arquero"),
+        ("FISI Cyber FC", "CYB", "#10b981", [
+            ("Ángel Flores", "Delantero", 11), ("Cristian Díaz", "Mediocampista", 10),
+            ("Jair Paredes", "Defensa", 3), ("Óscar Cruz", "Arquero", 1),
         ]),
         ("Compiladores SC", "CMP", "#f59e0b", [
-            ("Gael Castillo", "Delantero"), ("Piero Torres", "Mediocampista"),
-            ("Renzo Silva", "Defensa"), ("Hugo Campos", "Arquero"),
+            ("Gael Castillo", "Delantero", 7), ("Piero Torres", "Mediocampista", 6),
+            ("Renzo Silva", "Defensa", 2), ("Hugo Campos", "Arquero", 1),
         ]),
         ("Sistemas Athletic", "SIS", "#9333ea", [
-            ("Enzo Vargas", "Delantero"), ("Joaquín Ramos", "Mediocampista"),
-            ("César Ortiz", "Defensa"), ("Luis Peña", "Arquero"),
+            ("Enzo Vargas", "Delantero", 9), ("Joaquín Ramos", "Mediocampista", 10),
+            ("César Ortiz", "Defensa", 4), ("Luis Peña", "Arquero", 1),
         ]),
         ("Binarios Club", "BIN", "#e11d48", [
-            ("Iker Navarro", "Delantero"), ("Thiago Reyes", "Mediocampista"),
-            ("Marco Aguilar", "Defensa"), ("Paolo Vega", "Arquero"),
+            ("Iker Navarro", "Delantero", 9), ("Thiago Reyes", "Mediocampista", 8),
+            ("Marco Aguilar", "Defensa", 5), ("Paolo Vega", "Arquero", 1),
         ]),
     ]
 
@@ -282,20 +410,32 @@ def sembrar_demo(conn: sqlite3.Connection) -> None:
         eid = cur.lastrowid
         eq_ids.append(eid)
         jug_por_eq[eid] = []
-        for jnom, jpos in jugs:
+        for idx_j, (jnom, jpos, dorsal) in enumerate(jugs):
             cbase = motor_cuotas.CUOTA_BASE_POSICION.get(jpos, 3.0)
+            es_cap = 1 if idx_j == 0 else 0
+            uid_vinc = demo_user_ids[orden - 1] if (idx_j == 1 and orden - 1 < len(demo_user_ids)) else None
             jc = conn.execute(
-                "INSERT INTO jugadores (equipo_id, nombre, posicion, cuota_base) VALUES (?,?,?,?)",
-                (eid, jnom, jpos, cbase),
+                "INSERT INTO jugadores (equipo_id, nombre, posicion, dorsal, cuota_base, es_capitan, usuario_id) VALUES (?,?,?,?,?,?,?)",
+                (eid, jnom, jpos, dorsal, cbase, es_cap, uid_vinc),
             )
-            jug_por_eq[eid].append({"id": jc.lastrowid, "nombre": jnom, "posicion": jpos, "cuota_base": cbase})
+            jug_por_eq[eid].append({
+                "id": jc.lastrowid, "equipo_id": eid, "nombre": jnom,
+                "posicion": jpos, "dorsal": dorsal, "cuota_base": cbase, "es_capitan": es_cap,
+            })
+
+    # Sembrar 2 agentes libres de muestra
+    for lnom, lpos, ldorsal in [("Gabriel Lozano", "Delantero", 19), ("Adrián Morales", "Mediocampista", 14)]:
+        cbase = motor_cuotas.CUOTA_BASE_POSICION.get(lpos, 3.0)
+        conn.execute(
+            "INSERT INTO jugadores (equipo_id, nombre, posicion, dorsal, cuota_base, es_capitan, usuario_id) VALUES (NULL,?,?,?,?,0,NULL)",
+            (lnom, lpos, ldorsal, cbase),
+        )
 
     hoy = dt.date.today()
     ayer = (hoy - dt.timedelta(days=2)).isoformat()
     manana = (hoy + dt.timedelta(days=1)).isoformat()
     prox = (hoy + dt.timedelta(days=4)).isoformat()
 
-    # Fecha 1 (Finalizada para poblar Tabla, Goleadores y Fixture)
     f1 = [
         (eq_ids[0], eq_ids[1], f"{ayer}T15:00", "Cancha Principal FISI", 1, 0, 2, 1, [(0, 0, 2), (1, 0, 1)]),
         (eq_ids[2], eq_ids[3], f"{ayer}T16:15", "Cancha Principal FISI", 1, 1, 1, 1, [(2, 0, 1), (3, 1, 1)]),
@@ -306,16 +446,17 @@ def sembrar_demo(conn: sqlite3.Connection) -> None:
         pc = conn.execute(
             """INSERT INTO partidos
                (fase, jornada, local_id, visitante_id, fecha_hora, cancha, estado,
-                goles_1t_local, goles_1t_visitante, goles_local, goles_visitante, cuotas_json, liquidado)
-               VALUES ('Fecha 1', 1, ?, ?, ?, ?, 'Finalizado', ?, ?, ?, ?, ?, 1)""",
-            (h_id, a_id, fh, cancha, g1h, g1a, gfh, gfa, json.dumps(cuotas)),
+                goles_1t_local, goles_1t_visitante, goles_local, goles_visitante, cuotas_json,
+                plantilla_local_json, plantilla_visitante_json, liquidado)
+               VALUES ('Fecha 1', 1, ?, ?, ?, ?, 'Finalizado', ?, ?, ?, ?, ?, ?, ?, 1)""",
+            (h_id, a_id, fh, cancha, g1h, g1a, gfh, gfa, json.dumps(cuotas),
+             json.dumps(jug_por_eq[h_id]), json.dumps(jug_por_eq[a_id])),
         )
         pid = pc.lastrowid
         for eq_idx, jug_idx, cant in goles:
             jid = jug_por_eq[eq_ids[eq_idx]][jug_idx]["id"]
             conn.execute("INSERT INTO goles_partido (partido_id, jugador_id, cantidad) VALUES (?,?,?)", (pid, jid, cant))
 
-    # Fecha 2 (1 partido En vivo hoy + 2 Abiertos listos para probar simples y combinadas!)
     f2_abiertos = [
         (eq_ids[0], eq_ids[2], f"{hoy.isoformat()}T16:00", "Cancha Principal FISI", "Abierto", "", 1.45, 1.25),
         (eq_ids[1], eq_ids[4], f"{manana}T15:00", "Cancha Principal FISI", "Abierto", "", 1.35, 1.30),
@@ -330,7 +471,6 @@ def sembrar_demo(conn: sqlite3.Connection) -> None:
             (h_id, a_id, fh, cancha, est, minu, json.dumps(cuotas)),
         )
 
-    # Fecha 3 (Próxima jornada abierta)
     f3 = [
         (eq_ids[0], eq_ids[3], f"{prox}T15:00"),
         (eq_ids[2], eq_ids[4], f"{prox}T16:15"),

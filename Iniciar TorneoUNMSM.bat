@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Torneo UNMSM - Predicciones y Liga (localhost:8030)
+title Torneo FISI - Predicciones y Liga (localhost:8030)
 setlocal
 cd /d "%~dp0"
 set PYTHONDONTWRITEBYTECODE=1
@@ -13,7 +13,7 @@ if not exist "%VENV_PY%" (
 )
 
 echo ==============================================================
-echo   Torneo UNMSM - Liga y Predicciones (Saldo Virtual)
+echo   Torneo FISI - Liga y Predicciones (Saldo Virtual)
 echo   Abriendo http://localhost:8030 ...
 echo   (Si inicializas una BD nueva, define ADMIN_EMAIL y ADMIN_PASSWORD en entorno)
 echo   (Los codigos OTP locales aparecen en esta consola y en pantalla)

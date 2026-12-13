@@ -1,4 +1,4 @@
-"""TorneoUNMSM — Servidor FastAPI (Torneo de Facultad + Predicciones con saldo virtual) en puerto 8030."""
+"""Torneo FISI — Servidor FastAPI (Torneo de Facultad + Predicciones con saldo virtual) en puerto 8030."""
 from __future__ import annotations
 
 import datetime as dt
@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, logica, motor_cuotas
+from . import auth, fichajes, logica, motor_cuotas
 from .db import BASE_DIR, get_conn, init_db, sembrar_demo
 
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -20,11 +20,11 @@ FRONTEND_DIR = BASE_DIR / "frontend"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    print("  ✔ TorneoUNMSM listo en http://localhost:8030")
+    print("  ✔ Torneo FISI listo en http://localhost:8030")
     yield
 
 
-app = FastAPI(title="TorneoUNMSM", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
+app = FastAPI(title="Torneo FISI", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
 app.include_router(auth.router)
 
 
@@ -71,9 +71,10 @@ class EquipoIn(BaseModel):
 
 
 class JugadorIn(BaseModel):
-    equipo_id: int
+    equipo_id: int | None = None
     nombre: str = Field(min_length=2, max_length=70)
     posicion: Literal["Delantero", "Mediocampista", "Defensa", "Arquero"] = "Mediocampista"
+    dorsal: int | None = Field(None, ge=1, le=99)
     cuota_base: float | None = Field(None, ge=1.05, le=35.0)
 
 
@@ -131,6 +132,46 @@ class BonoIn(BaseModel):
     motivo: str = Field("Bono de rescate del administrador", max_length=160)
 
 
+class OfertaCrearIn(BaseModel):
+    jugador_id: int
+    mensaje: str = Field("", max_length=140)
+
+
+class OfertaRechazarIn(BaseModel):
+    motivo: str = Field("", max_length=140)
+
+
+class MercadoConfigIn(BaseModel):
+    abierto: bool = False
+    cierra_en: str | None = None
+    plantilla_min: int = Field(5, ge=1, le=30)
+    plantilla_max: int = Field(12, ge=1, le=40)
+    expira_horas: int = Field(48, ge=1, le=720)
+    enfriamiento_horas: int = Field(24, ge=0, le=720)
+
+
+class CapitanIn(BaseModel):
+    jugador_id: int | None = None
+
+
+class VincularUsuarioIn(BaseModel):
+    usuario_id: int | None = None
+
+
+class MoverJugadorIn(BaseModel):
+    destino_equipo_id: int | None = None
+    nota: str = Field("", max_length=140)
+
+
+class UsuarioAsignacionIn(BaseModel):
+    rol_sistema: Literal["usuario", "admin"] = "usuario"
+    rol_deportivo: Literal["ninguno", "libre", "jugador", "capitan"] = "ninguno"
+    equipo_id: int | None = None
+    posicion: Literal["Delantero", "Mediocampista", "Defensa", "Arquero"] = "Mediocampista"
+    dorsal: int | None = Field(None, ge=1, le=99)
+    jugador_existente_id: int | None = None
+
+
 # ================================================================ Frontend estático
 @app.get("/", include_in_schema=False)
 def index():
@@ -146,7 +187,8 @@ app.mount("/fonts", StaticFiles(directory=FRONTEND_DIR / "fonts"), name="fonts")
 @app.get("/api/estado")
 def estado_general(request: Request):
     u = auth.usuario_opcional(request)
-    with get_conn() as conn:
+    with get_conn(immediate=True) as conn:
+        fichajes.expirar_ofertas_vencidas(conn)
         cfg = dict(conn.execute(
             "SELECT nombre, subtitulo, saldo_inicial, dominio_permitido, solo_dominio, registros_abiertos, cupos_clasificacion, margen_casa FROM torneo_config WHERE id=1"
         ).fetchone())
@@ -154,14 +196,78 @@ def estado_general(request: Request):
         tabla = logica.calcular_tabla(conn)
         goleadores = logica.calcular_goleadores(conn)
         ranking = logica.calcular_ranking(conn, u["id"] if u else None)
+        perfil_jugador = fichajes.obtener_contexto_usuario_jugador(conn, u["id"] if u else None)
+        mercado = fichajes.obtener_mercado_config(conn)
     return {
         "usuario": u,
+        "perfil_jugador": perfil_jugador,
+        "mercado": mercado,
         "torneo": cfg,
         "partidos": partidos,
         "tabla": tabla,
         "goleadores": goleadores,
         "ranking": ranking,
     }
+
+
+# ================================================================ Plantillas, Mercado de Fichajes y Ofertas
+@app.get("/api/plantillas")
+def ver_plantillas():
+    with get_conn(immediate=True) as conn:
+        return fichajes.obtener_plantillas_publicas(conn)
+
+
+@app.get("/api/jugadores/{jid}/perfil")
+def ver_perfil_jugador(jid: int, request: Request):
+    u = auth.usuario_opcional(request)
+    with get_conn(immediate=True) as conn:
+        return fichajes.obtener_perfil_jugador(conn, jid, u["id"] if u else None)
+
+
+@app.get("/api/mercado")
+def ver_mercado(user: dict = Depends(auth.require_user)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.obtener_mercado_capitan(conn, user)
+
+
+@app.post("/api/mercado/ofertas", status_code=201)
+def crear_oferta(data: OfertaCrearIn, user: dict = Depends(auth.require_user)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.crear_oferta_atomico(conn, user, data.jugador_id, data.mensaje)
+
+
+@app.post("/api/mercado/ofertas/{oid}/cancelar")
+def cancelar_oferta(oid: int, user: dict = Depends(auth.require_user)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.cancelar_oferta_atomico(conn, user, oid)
+
+
+@app.get("/api/mis-ofertas")
+def ver_mis_ofertas(user: dict = Depends(auth.require_user)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.obtener_ofertas_jugador(conn, user)
+
+
+@app.post("/api/mis-ofertas/{oid}/aceptar")
+def aceptar_oferta(oid: int, user: dict = Depends(auth.require_user)):
+    with get_conn(immediate=True) as conn:
+        res = fichajes.aceptar_oferta_atomico(conn, user, oid)
+    if not res.get("ok"):
+        raise HTTPException(int(res.get("status_code", 409)), res.get("detail", "No se pudo aceptar la oferta."))
+    return res
+
+
+@app.post("/api/mis-ofertas/{oid}/rechazar")
+def rechazar_oferta(oid: int, data: OfertaRechazarIn, user: dict = Depends(auth.require_user)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.rechazar_oferta_atomico(conn, user, oid, data.motivo)
+
+
+@app.post("/api/notificaciones/leer")
+def marcar_notificaciones_leidas(user: dict = Depends(auth.require_user)):
+    with get_conn(immediate=True) as conn:
+        conn.execute("UPDATE notificaciones SET leida=1 WHERE usuario_id=?", (user["id"],))
+    return {"ok": True}
 
 
 @app.get("/api/tickets")
@@ -207,14 +313,33 @@ def admin_resumen(_: dict = Depends(auth.require_admin)):
         ).fetchone())
         equipos = [dict(r) for r in conn.execute("SELECT * FROM equipos ORDER BY orden, nombre")]
         jugs = [dict(r) for r in conn.execute("SELECT * FROM jugadores ORDER BY equipo_id, posicion, nombre")]
-        by_eq: dict[int, list[dict]] = {}
+        by_eq: dict[int | None, list[dict]] = {}
         for j in jugs:
             by_eq.setdefault(j["equipo_id"], []).append(j)
         for e in equipos:
             e["jugadores"] = by_eq.get(e["id"], [])
-        usuarios = [dict(r) for r in conn.execute("SELECT id, nombre, correo, rol, saldo, bonos_recibidos FROM usuarios ORDER BY saldo DESC")]
+        agentes_libres = by_eq.get(None, [])
+        usuarios = [
+            dict(r)
+            for r in conn.execute(
+                """SELECT u.id, u.nombre, u.correo, u.rol, u.verificado, u.saldo, u.bonos_recibidos, u.creado,
+                          j.id AS jugador_id, j.nombre AS jugador_nombre, j.posicion, j.dorsal,
+                          j.equipo_id, j.es_capitan, e.nombre AS equipo_nombre, e.abreviatura AS equipo_abrev, e.color AS equipo_color
+                   FROM usuarios u
+                   LEFT JOIN jugadores j ON j.usuario_id = u.id
+                   LEFT JOIN equipos e ON e.id = j.equipo_id
+                   ORDER BY (u.rol = 'admin') DESC, u.saldo DESC, u.nombre ASC"""
+            )
+        ]
         bonos = [dict(r) for r in conn.execute("SELECT * FROM bonos_log ORDER BY id DESC LIMIT 15")]
-    return {"torneo": cfg, "equipos": equipos, "usuarios": usuarios, "bonos": bonos}
+    return {
+        "torneo": cfg,
+        "equipos": equipos,
+        "agentes_libres": agentes_libres,
+        "jugadores_sin_cuenta": [j for j in jugs if not j.get("usuario_id")],
+        "usuarios": usuarios,
+        "bonos": bonos,
+    }
 
 
 @app.put("/api/admin/torneo")
@@ -300,7 +425,9 @@ def admin_editar_equipo(eid: int, data: EquipoIn, _: dict = Depends(auth.require
 @app.delete("/api/admin/equipos/{eid}")
 def admin_eliminar_equipo(eid: int, _: dict = Depends(auth.require_admin)):
     with get_conn(immediate=True) as conn:
+        fichajes.admin_preparar_eliminar_equipo(conn, eid)
         conn.execute("DELETE FROM equipos WHERE id=?", (eid,))
+        fichajes.sincronizar_anotadores_abiertos(conn)
     return {"ok": True}
 
 
@@ -308,12 +435,13 @@ def admin_eliminar_equipo(eid: int, _: dict = Depends(auth.require_admin)):
 def admin_crear_jugador(data: JugadorIn, _: dict = Depends(auth.require_admin)):
     cbase = data.cuota_base if data.cuota_base is not None else motor_cuotas.CUOTA_BASE_POSICION.get(data.posicion, 3.0)
     with get_conn(immediate=True) as conn:
-        if not conn.execute("SELECT 1 FROM equipos WHERE id=?", (data.equipo_id,)).fetchone():
+        if data.equipo_id is not None and not conn.execute("SELECT 1 FROM equipos WHERE id=?", (data.equipo_id,)).fetchone():
             raise HTTPException(404, "Equipo no encontrado.")
         cur = conn.execute(
-            "INSERT INTO jugadores (equipo_id, nombre, posicion, cuota_base) VALUES (?,?,?,?)",
-            (data.equipo_id, data.nombre.strip(), data.posicion, round(float(cbase), 2)),
+            "INSERT INTO jugadores (equipo_id, nombre, posicion, dorsal, cuota_base) VALUES (?,?,?,?,?)",
+            (data.equipo_id, data.nombre.strip(), data.posicion, data.dorsal, round(float(cbase), 2)),
         )
+        fichajes.sincronizar_anotadores_abiertos(conn)
         return dict(conn.execute("SELECT * FROM jugadores WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
@@ -321,19 +449,26 @@ def admin_crear_jugador(data: JugadorIn, _: dict = Depends(auth.require_admin)):
 def admin_editar_jugador(jid: int, data: JugadorIn, _: dict = Depends(auth.require_admin)):
     cbase = data.cuota_base if data.cuota_base is not None else motor_cuotas.CUOTA_BASE_POSICION.get(data.posicion, 3.0)
     with get_conn(immediate=True) as conn:
-        if not conn.execute("SELECT 1 FROM jugadores WHERE id=?", (jid,)).fetchone():
+        prev = conn.execute("SELECT equipo_id FROM jugadores WHERE id=?", (jid,)).fetchone()
+        if not prev:
             raise HTTPException(404, "Jugador no encontrado.")
+        if data.equipo_id is not None and not conn.execute("SELECT 1 FROM equipos WHERE id=?", (data.equipo_id,)).fetchone():
+            raise HTTPException(404, "Equipo no encontrado.")
+        reset_cap = ", es_capitan=0" if prev["equipo_id"] != data.equipo_id else ""
         conn.execute(
-            "UPDATE jugadores SET equipo_id=?, nombre=?, posicion=?, cuota_base=? WHERE id=?",
-            (data.equipo_id, data.nombre.strip(), data.posicion, round(float(cbase), 2), jid),
+            f"UPDATE jugadores SET equipo_id=?, nombre=?, posicion=?, dorsal=?, cuota_base=?{reset_cap} WHERE id=?",
+            (data.equipo_id, data.nombre.strip(), data.posicion, data.dorsal, round(float(cbase), 2), jid),
         )
+        fichajes.sincronizar_anotadores_abiertos(conn)
         return dict(conn.execute("SELECT * FROM jugadores WHERE id=?", (jid,)).fetchone())
 
 
 @app.delete("/api/admin/jugadores/{jid}")
 def admin_eliminar_jugador(jid: int, _: dict = Depends(auth.require_admin)):
     with get_conn(immediate=True) as conn:
+        fichajes.admin_preparar_eliminar_jugador(conn, jid)
         conn.execute("DELETE FROM jugadores WHERE id=?", (jid,))
+        fichajes.sincronizar_anotadores_abiertos(conn)
     return {"ok": True}
 
 
@@ -481,8 +616,12 @@ def admin_balancear_cuotas(pid: int, data: BalancearCuotasIn, _: dict = Depends(
 @app.post("/api/admin/partidos/{pid}/en-vivo")
 def admin_partido_en_vivo(pid: int, data: EnVivoIn, _: dict = Depends(auth.require_admin)):
     with get_conn(immediate=True) as conn:
-        if not conn.execute("SELECT 1 FROM partidos WHERE id=?", (pid,)).fetchone():
+        p = conn.execute("SELECT estado, plantilla_local_json FROM partidos WHERE id=?", (pid,)).fetchone()
+        if not p:
             raise HTTPException(404, "Partido no encontrado.")
+        # Al cerrar apuestas (iniciar partido), congelar la foto de plantillas de ambos equipos
+        if p["estado"] == "Abierto" or not p["plantilla_local_json"]:
+            fichajes.congelar_plantillas_partido(conn, pid)
         conn.execute(
             "UPDATE partidos SET estado='En vivo', minuto=?, goles_local=?, goles_visitante=? WHERE id=?",
             (data.minuto.strip(), data.goles_local, data.goles_visitante, pid),
@@ -498,6 +637,7 @@ def admin_reabrir_partido(pid: int, _: dict = Depends(auth.require_admin)):
             raise HTTPException(404, "Partido no encontrado.")
         if p["liquidado"]:
             raise HTTPException(400, "No se puede reabrir un partido ya liquidado (usa corregir resultado).")
+        fichajes.limpiar_foto_plantillas_partido(conn, pid)
         conn.execute("UPDATE partidos SET estado='Abierto', minuto='', goles_local=NULL, goles_visitante=NULL WHERE id=?", (pid,))
     return {"ok": True}
 
@@ -528,9 +668,71 @@ def admin_eliminar_partido(pid: int, _: dict = Depends(auth.require_admin)):
     return {"ok": True}
 
 
+@app.get("/api/admin/fichajes")
+def admin_fichajes_resumen(_: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.admin_obtener_resumen_fichajes(conn)
+
+
+@app.put("/api/admin/mercado/config")
+def admin_editar_mercado(data: MercadoConfigIn, _: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        cfg = fichajes.actualizar_mercado_config(
+            conn, data.abierto, data.cierra_en, data.plantilla_min, data.plantilla_max,
+            data.expira_horas, data.enfriamiento_horas,
+        )
+    return {"ok": True, "mercado": cfg}
+
+
+@app.put("/api/admin/equipos/{eid}/capitan")
+def admin_set_capitan(eid: int, data: CapitanIn, _: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.admin_asignar_capitan(conn, eid, data.jugador_id)
+
+
+@app.put("/api/admin/jugadores/{jid}/vincular")
+def admin_set_vincular(jid: int, data: VincularUsuarioIn, _: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.admin_vincular_usuario(conn, jid, data.usuario_id)
+
+
+@app.post("/api/admin/jugadores/{jid}/mover")
+def admin_mover_jugador(jid: int, data: MoverJugadorIn, _: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.admin_mover_jugador_atomico(conn, jid, data.destino_equipo_id, data.nota)
+
+
+@app.post("/api/admin/ofertas/{oid}/anular")
+def admin_anular_oferta(oid: int, admin: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.cancelar_oferta_atomico(conn, admin, oid)
+
+
+@app.post("/api/admin/movimientos/{mid}/deshacer")
+def admin_deshacer_movimiento(mid: int, _: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.admin_deshacer_movimiento_atomico(conn, mid)
+
+
+@app.put("/api/admin/usuarios/{uid}/asignacion")
+def admin_asignar_usuario(uid: int, data: UsuarioAsignacionIn, admin: dict = Depends(auth.require_admin)):
+    with get_conn(immediate=True) as conn:
+        return fichajes.admin_asignar_roles_usuario_atomico(
+            conn,
+            uid,
+            admin["id"],
+            data.rol_sistema,
+            data.rol_deportivo,
+            data.equipo_id,
+            data.posicion,
+            data.dorsal,
+            data.jugador_existente_id,
+        )
+
+
 @app.post("/api/admin/reiniciar-produccion")
 def admin_reiniciar_produccion(_: dict = Depends(auth.require_admin)):
-    """Limpia partidos, tickets, usuarios demo y restaura el saldo del Admin para empezar el torneo real en limpio."""
+    """Limpia partidos, tickets, fichajes y usuarios demo; restaura el saldo del Admin para empezar el torneo real."""
     with get_conn(immediate=True) as conn:
         cfg = conn.execute("SELECT saldo_inicial FROM torneo_config WHERE id=1").fetchone()
         conn.execute("DELETE FROM ticket_piernas")
@@ -538,6 +740,10 @@ def admin_reiniciar_produccion(_: dict = Depends(auth.require_admin)):
         conn.execute("DELETE FROM goles_partido")
         conn.execute("DELETE FROM partidos")
         conn.execute("DELETE FROM bonos_log")
+        conn.execute("DELETE FROM ofertas_fichaje")
+        conn.execute("DELETE FROM movimientos_fichaje")
+        conn.execute("DELETE FROM notificaciones")
+        conn.execute("UPDATE jugadores SET usuario_id=NULL")
         conn.execute("DELETE FROM usuarios WHERE rol != 'admin'")
         conn.execute("UPDATE usuarios SET saldo=?, bonos_recibidos=0 WHERE rol='admin'", (float(cfg["saldo_inicial"]),))
     return {"ok": True}

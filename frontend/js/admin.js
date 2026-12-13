@@ -1,4 +1,4 @@
-/* TorneoUNMSM — Panel Admin 100 % configurable: Torneo + Bonos, Equipos/Jugadores, Fixture/Cuotas y En Vivo/Liquidación */
+/* Torneo FISI — Panel Admin 100 % configurable: Torneo + Bonos, Equipos/Jugadores, Fixture/Cuotas, En Vivo y Fichajes */
 'use strict';
 
 async function renderAdmin() {
@@ -7,12 +7,17 @@ async function renderAdmin() {
     return;
   }
   if (!state.adminData) state.adminData = await api('/admin/resumen');
-  const subs = ['Torneo', 'Equipos', 'Fixture', 'En vivo'];
+  const subs = ['Torneo', 'Equipos', 'Fixture', 'En vivo', 'Fichajes', 'Usuarios'];
+  if (!subs.includes(state.adminSub)) state.adminSub = 'Torneo';
 
   let body = '';
   if (state.adminSub === 'Torneo') body = htmlAdminTorneo();
   else if (state.adminSub === 'Equipos') body = htmlAdminEquipos();
   else if (state.adminSub === 'Fixture') body = htmlAdminFixture();
+  else if (state.adminSub === 'Fichajes') {
+    state.adminFichajesData = await api('/admin/fichajes');
+    body = htmlAdminFichajes();
+  } else if (state.adminSub === 'Usuarios') body = htmlAdminUsuarios();
   else body = htmlAdminEnVivo();
 
   $('#view').innerHTML = `
@@ -23,7 +28,7 @@ async function renderAdmin() {
       </div>
     </div>
     <div class="chips">
-      ${subs.map((s) => `<button type="button" class="chip ${state.adminSub === s ? 'active' : ''}" data-asub="${s}">${s}</button>`).join('')}
+      ${subs.map((s) => `<button type="button" class="chip ${state.adminSub === s ? 'active' : ''}" data-asub="${s}">${s === 'Usuarios' ? 'Usuarios y Roles' : s}</button>`).join('')}
     </div>
     <div class="stack">${body}</div>`;
 
@@ -32,6 +37,8 @@ async function renderAdmin() {
   if (state.adminSub === 'Torneo') enlazarAdminTorneo();
   else if (state.adminSub === 'Equipos') enlazarAdminEquipos();
   else if (state.adminSub === 'Fixture') enlazarAdminFixture();
+  else if (state.adminSub === 'Fichajes') enlazarAdminFichajes();
+  else if (state.adminSub === 'Usuarios') enlazarAdminUsuarios();
   else enlazarAdminEnVivo();
 }
 
@@ -200,9 +207,11 @@ function htmlAdminEquipos() {
           <div class="stack" style="gap:6px">
             ${(e.jugadores || []).map((j) => `
               <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:var(--bg);border-radius:8px;border:1px solid var(--border)">
-                <div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  ${j.dorsal ? `<span class="player-dorsal num">#${j.dorsal}</span>` : ''}
                   <span class="fw-600">${esc(j.nombre)}</span>
-                  <span class="badge b-open" style="margin-left:6px">${esc(j.posicion)}</span>
+                  <span class="badge b-open">${esc(j.posicion)}</span>
+                  ${j.es_capitan ? '<span class="pill-cap">C</span>' : ''}
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
                   <span class="num t-gold" style="font-size:12px">Base ${fmtOdd(j.cuota_base)}</span>
@@ -221,9 +230,9 @@ function enlazarAdminEquipos() {
   $$('[data-edit-eq]').forEach((b) => { b.onclick = () => abrirModalEquipo(eqs.find((x) => x.id === Number(b.dataset.editEq))); });
   $$('[data-del-eq]').forEach((b) => {
     b.onclick = async () => {
-      if (!confirm('¿Eliminar este equipo y sus jugadores/partidos asociados?')) return;
+      if (!confirm('¿Eliminar este equipo? Sus jugadores pasarán a Agente libre y sus ofertas pendientes se anularán.')) return;
       await api(`/admin/equipos/${b.dataset.delEq}`, { method: 'DELETE' });
-      toast('Equipo eliminado');
+      toast('Equipo eliminado · Jugadores liberados');
       state.adminData = await api('/admin/resumen');
       await cargarTodo();
     };
@@ -285,11 +294,26 @@ function abrirModalEquipo(eq) {
 
 function abrirModalJugador(equipoId, jug) {
   const sugPos = { Delantero: 2.20, Mediocampista: 3.10, Defensa: 5.50, Arquero: 18.00 };
+  const eqs = state.adminData?.equipos || state.adminFichajesData?.equipos || [];
+  const eqInit = jug ? jug.equipo_id : equipoId;
   const m = openModal({
-    title: jug ? 'Editar jugador' : 'Nuevo jugador',
+    title: jug ? 'Editar jugador' : (equipoId === null ? 'Nuevo agente libre' : 'Nuevo jugador'),
     body: `
       <form id="f-jug" class="stack">
         <div class="field"><label class="label" for="j-nom">Nombre completo</label><input id="j-nom" name="nombre" class="input" required value="${esc(jug?.nombre || '')}" placeholder="Ej. Luis Ramírez" /></div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="label" for="j-eq">Equipo</label>
+            <select id="j-eq" name="equipo_id" class="select">
+              <option value="" ${eqInit === null || eqInit === undefined ? 'selected' : ''}>Agente libre (sin equipo)</option>
+              ${eqs.map((e) => `<option value="${e.id}" ${Number(eqInit) === e.id ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="j-dor">Dorsal (opcional, 1–99)</label>
+            <input id="j-dor" name="dorsal" type="number" min="1" max="99" class="input num" value="${jug?.dorsal ?? ''}" placeholder="Ej. 10" />
+          </div>
+        </div>
         <div class="grid-2">
           <div class="field">
             <label class="label" for="j-pos">Posición</label>
@@ -309,10 +333,12 @@ function abrirModalJugador(equipoId, jug) {
   f.posicion.onchange = () => { f.cuota_base.value = sugPos[f.posicion.value] || 3.00; };
   $('#btn-save-jug', m.el).onclick = async () => {
     if (!f.reportValidity()) return;
+    const eqVal = f.equipo_id.value === '' ? null : Number(f.equipo_id.value);
+    const dorVal = f.dorsal.value === '' ? null : Number(f.dorsal.value);
     try {
       await api(jug ? `/admin/jugadores/${jug.id}` : '/admin/jugadores', {
         method: jug ? 'PUT' : 'POST',
-        body: { equipo_id: equipoId, nombre: f.nombre.value, posicion: f.posicion.value, cuota_base: Number(f.cuota_base.value) },
+        body: { equipo_id: eqVal, nombre: f.nombre.value, posicion: f.posicion.value, dorsal: dorVal, cuota_base: Number(f.cuota_base.value) },
       });
       m.close();
       toast('Jugador guardado');
@@ -947,5 +973,494 @@ function enlazarAdminEnVivo() {
       state.adminData = await api('/admin/resumen');
       await cargarTodo();
     } catch (ex) { toast(ex.message, 'err'); }
+  };
+}
+
+/* ==================== 5. FICHAJES, CAPITANES, CUENTAS Y REVERSIÓN ==================== */
+function htmlAdminFichajes() {
+  const fd = state.adminFichajesData || {};
+  const mkt = fd.mercado || {};
+  const eqs = fd.equipos || [];
+  const usrs = fd.usuarios || [];
+  const jugs = fd.jugadores || [];
+  const ofs = fd.ofertas || [];
+  const movs = fd.movimientos || [];
+  const eqMap = new Map(eqs.map((e) => [e.id, e]));
+  const cierraVal = (mkt.cierra_en || '').slice(0, 16);
+
+  return `
+    <form id="f-mkt-cfg" class="card stack">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0;font-size:15px">Configuración del Mercado de Fichajes</h2>
+          <p class="screen-sub" style="margin:2px 0 0">Abre o cierra el mercado y ajusta los límites de plantilla, vigencia y enfriamiento.</p>
+        </div>
+        <span class="badge ${mkt.abierto ? 'b-fin' : 'b-void'}" style="text-decoration:none">
+          ${mkt.abierto ? 'Abierto ahora' : 'Cerrado'}
+        </span>
+      </div>
+      <div class="grid-2">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;cursor:pointer;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fafbfc">
+          <input type="checkbox" name="abierto" ${mkt.abierto_manual ? 'checked' : ''} />
+          <span>Mercado de fichajes abierto</span>
+        </label>
+        <div class="field">
+          <label class="label" for="mc-cierra">Fecha y hora de cierre (opcional)</label>
+          <input id="mc-cierra" name="cierra_en" type="datetime-local" class="input num" value="${esc(cierraVal)}" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label" for="mc-min">Plantilla mínima</label>
+          <input id="mc-min" name="plantilla_min" type="number" min="1" max="30" class="input num" value="${mkt.plantilla_min ?? 5}" required />
+        </div>
+        <div class="field">
+          <label class="label" for="mc-max">Plantilla máxima</label>
+          <input id="mc-max" name="plantilla_max" type="number" min="1" max="40" class="input num" value="${mkt.plantilla_max ?? 12}" required />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label" for="mc-exp">Vigencia de oferta (horas)</label>
+          <input id="mc-exp" name="expira_horas" type="number" min="1" max="720" class="input num" value="${mkt.expira_horas ?? 48}" required />
+        </div>
+        <div class="field">
+          <label class="label" for="mc-enf">Enfriamiento tras rechazo (horas)</label>
+          <input id="mc-enf" name="enfriamiento_horas" type="number" min="0" max="720" class="input num" value="${mkt.enfriamiento_horas ?? 24}" required />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-orange">Guardar reglas del mercado</button>
+    </form>
+
+    <section class="card stack">
+      <div>
+        <h2 style="margin:0;font-size:15px">Capitanes por equipo (máximo 1 por equipo)</h2>
+        <p class="screen-sub" style="margin:2px 0 0">Solo los capitanes con cuenta vinculada pueden enviar ofertas desde el Mercado de fichajes.</p>
+      </div>
+      <div class="stack" style="gap:8px">
+        ${eqs.map((e) => {
+          const jEq = jugs.filter((j) => j.equipo_id === e.id);
+          const cap = jEq.find((j) => j.es_capitan);
+          return `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fafbfc">
+              <div style="display:flex;align-items:center;gap:8px">
+                ${escudoSVG(e)}
+                <div>
+                  <div class="fw-700" style="font-size:13px">${esc(e.nombre)}</div>
+                  <div style="font-size:11.5px;color:var(--muted)" class="num">${jEq.length}/${mkt.plantilla_max ?? 12} jugadores</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <select class="select" style="width:auto;min-width:190px;min-height:38px" data-cap-sel="${e.id}">
+                  <option value="">Sin capitán</option>
+                  ${jEq.map((j) => `<option value="${j.id}" ${cap?.id === j.id ? 'selected' : ''}>${esc(j.nombre)}${j.usuario_id ? '' : ' (sin cuenta)'}</option>`).join('')}
+                </select>
+                <button type="button" class="btn btn-sm btn-card" data-cap-save="${e.id}">Guardar</button>
+              </div>
+            </div>`;
+        }).join('') || '<div class="empty-state">No hay equipos registrados.</div>'}
+      </div>
+    </section>
+
+    <section class="card stack">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0;font-size:15px">Jugadores: vincular cuenta y mover equipo (${jugs.length})</h2>
+          <p class="screen-sub" style="margin:2px 0 0">Vincula cada jugador con su cuenta registrada para recibir ofertas, o muévelo / libéralo directamente.</p>
+        </div>
+        <button type="button" id="btn-new-free-agent" class="btn btn-orange btn-sm">${svgIcon('plus', 'ic-sm')}<span>Nuevo agente libre</span></button>
+      </div>
+      <input id="inp-adm-jug-q" type="search" class="input" style="min-height:38px" placeholder="Filtrar jugador por nombre..." />
+      <div id="adm-jug-list" class="stack" style="gap:8px">
+        ${jugs.map((j) => {
+          const eq = j.equipo_id ? eqMap.get(j.equipo_id) : null;
+          return `
+            <div class="adm-jug-item" data-jname="${esc(j.nombre.toLowerCase())}" style="border:1px solid var(--border);border-radius:10px;padding:10px;background:#fafbfc;display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+                  ${j.dorsal ? `<span class="player-dorsal num">#${j.dorsal}</span>` : ''}
+                  <strong>${esc(j.nombre)}</strong>
+                  <span class="badge b-open">${esc(j.posicion)}</span>
+                  ${j.es_capitan ? '<span class="pill-cap">C</span>' : ''}
+                  ${eq ? `<span style="font-size:12px;color:var(--muted)">· ${esc(eq.nombre)}</span>` : '<span class="pill-free">Libre</span>'}
+                </div>
+                <button type="button" class="btn btn-sm btn-card" data-adm-edit-j="${j.id}" aria-label="Editar jugador">${svgIcon('edit', 'ic-sm')}</button>
+              </div>
+              <div class="grid-2" style="gap:8px">
+                <div style="display:flex;gap:6px;align-items:center">
+                  <select class="select" style="min-height:36px;font-size:12px" data-link-sel="${j.id}">
+                    <option value="">Sin cuenta vinculada</option>
+                    ${usrs.map((u) => `<option value="${u.id}" ${j.usuario_id === u.id ? 'selected' : ''}>${esc(u.nombre)} (${esc(u.correo)})</option>`).join('')}
+                  </select>
+                  <button type="button" class="btn btn-sm btn-card" data-link-save="${j.id}">Vincular</button>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <select class="select" style="min-height:36px;font-size:12px" data-move-sel="${j.id}">
+                    <option value="" ${j.equipo_id === null ? 'selected' : ''}>Agente libre</option>
+                    ${eqs.map((e) => `<option value="${e.id}" ${j.equipo_id === e.id ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}
+                  </select>
+                  <button type="button" class="btn btn-sm btn-orange" data-move-save="${j.id}">Mover</button>
+                </div>
+              </div>
+            </div>`;
+        }).join('') || '<div class="empty-state">No hay jugadores registrados.</div>'}
+      </div>
+    </section>
+
+    <section class="card stack">
+      <h2 style="margin:0;font-size:15px">Todas las ofertas del torneo (${ofs.length})</h2>
+      ${ofs.length ? `
+        <div class="stack" style="gap:8px">
+          ${ofs.map((o) => `
+            <div style="border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div class="fw-700" style="font-size:13px">${esc(o.equipo_ofertante_nombre)} → ${esc(o.jugador_nombre)}</div>
+                <div style="font-size:11.5px;color:var(--muted)">Origen: ${esc(o.equipo_origen_nombre)} · Cap. ${esc(o.capitan_nombre)} · <span class="num">${fmtFechaHora(o.creada_en)}</span></div>
+                ${o.mensaje ? `<div style="font-size:11.5px;color:var(--text);margin-top:2px">«${esc(o.mensaje)}»</div>` : ''}
+                ${o.motivo_rechazo ? `<div style="font-size:11.5px;color:#b91c1c;margin-top:2px">Rechazo: «${esc(o.motivo_rechazo)}»</div>` : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="offer-st ${esc(o.estado)}">${esc(o.estado)}</span>
+                ${o.estado === 'Pendiente' ? `<button type="button" class="btn btn-sm btn-red" data-adm-annul="${o.id}">Anular</button>` : ''}
+              </div>
+            </div>`).join('')}
+        </div>` : `<div class="empty-state" style="padding:12px">Aún no se han enviado ofertas de fichaje.</div>`}
+    </section>
+
+    <section class="card stack">
+      <div>
+        <h2 style="margin:0;font-size:15px">Movimientos registrados (${movs.length})</h2>
+        <p class="screen-sub" style="margin:2px 0 0">Puedes revertir un movimiento con Deshacer fichaje para devolver al jugador a su equipo anterior.</p>
+      </div>
+      ${movs.length ? `
+        <div class="stack" style="gap:8px">
+          ${movs.map((m) => `
+            <div style="border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:${m.revertido ? '#f9fafb' : '#fff'}">
+              <div>
+                <div class="fw-700" style="font-size:13px">${esc(m.jugador_nombre)}: <span class="t-muted">${esc(m.de_equipo_nombre)}</span> → ${esc(m.a_equipo_nombre)}</div>
+                <div style="font-size:11.5px;color:var(--muted)" class="num">${esc(labelTipoMovimiento(m.tipo))} · ${fmtFechaHora(m.fecha)}${m.nota ? ` · ${esc(m.nota)}` : ''}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                ${m.revertido ? '<span class="badge b-void">Revertido</span>' : ''}
+                ${!m.revertido && m.tipo !== 'reversion' ? `
+                  <button type="button" class="btn btn-sm btn-card" data-adm-undo="${m.id}">
+                    ${svgIcon('undo', 'ic-sm')}<span>Deshacer fichaje</span>
+                  </button>` : ''}
+              </div>
+            </div>`).join('')}
+        </div>` : `<div class="empty-state" style="padding:12px">Sin movimientos registrados aún.</div>`}
+    </section>`;
+}
+
+function enlazarAdminFichajes() {
+  const fd = state.adminFichajesData || {};
+  const jugsMap = new Map((fd.jugadores || []).map((j) => [j.id, j]));
+
+  $('#f-mkt-cfg').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api('/admin/mercado/config', {
+        method: 'PUT',
+        body: {
+          abierto: f.abierto.checked,
+          cierra_en: f.cierra_en.value || null,
+          plantilla_min: Number(f.plantilla_min.value),
+          plantilla_max: Number(f.plantilla_max.value),
+          expira_horas: Number(f.expira_horas.value),
+          enfriamiento_horas: Number(f.enfriamiento_horas.value),
+        },
+      });
+      toast('Reglas del mercado actualizadas');
+      await cargarTodo();
+    } catch (ex) { toast(ex.message, 'err'); }
+  };
+
+  $$('[data-cap-save]').forEach((b) => {
+    b.onclick = async () => {
+      const eid = Number(b.dataset.capSave);
+      const sel = $(`[data-cap-sel="${eid}"]`);
+      const jid = sel.value === '' ? null : Number(sel.value);
+      try {
+        await api(`/admin/equipos/${eid}/capitan`, { method: 'PUT', body: { jugador_id: jid } });
+        toast('Capitán actualizado');
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+
+  if ($('#btn-new-free-agent')) {
+    $('#btn-new-free-agent').onclick = () => abrirModalJugador(null, null);
+  }
+
+  if ($('#inp-adm-jug-q')) {
+    $('#inp-adm-jug-q').oninput = (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      $$('.adm-jug-item').forEach((it) => {
+        it.classList.toggle('hidden', q !== '' && !(it.dataset.jname || '').includes(q));
+      });
+    };
+  }
+
+  $$('[data-adm-edit-j]').forEach((b) => {
+    b.onclick = () => {
+      const j = jugsMap.get(Number(b.dataset.admEditJ));
+      if (j) abrirModalJugador(j.equipo_id, j);
+    };
+  });
+
+  $$('[data-link-save]').forEach((b) => {
+    b.onclick = async () => {
+      const jid = Number(b.dataset.linkSave);
+      const sel = $(`[data-link-sel="${jid}"]`);
+      const uid = sel.value === '' ? null : Number(sel.value);
+      try {
+        await api(`/admin/jugadores/${jid}/vincular`, { method: 'PUT', body: { usuario_id: uid } });
+        toast(uid ? 'Cuenta vinculada al jugador' : 'Cuenta desvinculada');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+
+  $$('[data-move-save]').forEach((b) => {
+    b.onclick = async () => {
+      const jid = Number(b.dataset.moveSave);
+      const sel = $(`[data-move-sel="${jid}"]`);
+      const dest = sel.value === '' ? null : Number(sel.value);
+      try {
+        await api(`/admin/jugadores/${jid}/mover`, {
+          method: 'POST',
+          body: { destino_equipo_id: dest, nota: '' },
+        });
+        toast(dest === null ? 'Jugador liberado como Agente libre' : 'Jugador movido de equipo');
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+
+  $$('[data-adm-annul]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('¿Anular esta oferta pendiente?')) return;
+      try {
+        await api(`/admin/ofertas/${b.dataset.admAnnul}/anular`, { method: 'POST' });
+        toast('Oferta anulada');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+
+  $$('[data-adm-undo]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('¿Deshacer este fichaje y devolver al jugador a su equipo anterior?')) return;
+      try {
+        await api(`/admin/movimientos/${b.dataset.admUndo}/deshacer`, { method: 'POST' });
+        toast('Fichaje revertido');
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+}
+
+/* ==================== 6. USUARIOS Y ROLES ==================== */
+function htmlAdminUsuarios() {
+  const users = state.adminData?.usuarios || [];
+  const adminsCnt = users.filter((u) => u.rol === 'admin').length;
+  const capsCnt = users.filter((u) => u.es_capitan).length;
+  const jugsCnt = users.filter((u) => u.jugador_id).length;
+
+  return `
+    <section class="card stack">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0;font-size:15px">Usuarios registrados y asignación de roles (${users.length})</h2>
+          <p class="screen-sub" style="margin:2px 0 0">
+            Cada registro inicia como <strong>Usuario</strong> con ${fmtMoney(state.adminData?.torneo?.saldo_inicial || 100)} para apostar. Desde aquí designas administradores, capitanes o jugadores de equipo.
+          </p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span class="badge b-tu num">${adminsCnt} Admin</span>
+          <span class="pill-cap num">${capsCnt} Capitán(es)</span>
+          <span class="badge b-fin num" style="text-decoration:none">${jugsCnt} Con ficha</span>
+        </div>
+      </div>
+
+      <input id="inp-usr-search" type="search" class="input" style="min-height:38px" placeholder="Buscar por nombre o correo..." />
+
+      <div class="stack" style="gap:8px">
+        ${users.map((u) => {
+          const esYo = u.id === state.data?.usuario?.id;
+          let depBadge = '<span class="badge b-open">Solo participante</span>';
+          if (u.jugador_id) {
+            if (u.equipo_id) {
+              depBadge = u.es_capitan
+                ? `<span class="pill-cap">C · Capitán de ${esc(u.equipo_nombre)}</span>`
+                : `<span class="badge b-fin" style="text-decoration:none">Jugador · ${esc(u.equipo_nombre)}</span>`;
+            } else {
+              depBadge = '<span class="pill-free">Agente libre</span>';
+            }
+          }
+          return `
+            <div class="adm-usr-row" data-usearch="${esc((u.nombre + ' ' + u.correo).toLowerCase())}"
+                 style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fafbfc;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div style="min-width:0;flex:1">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong style="font-size:13.5px">${esc(u.nombre)}</strong>
+                  ${esYo ? '<span class="badge b-tu">Tú</span>' : ''}
+                  <span class="badge ${u.rol === 'admin' ? 'b-gold' : 'b-open'}">${u.rol === 'admin' ? 'Administrador' : 'Usuario'}</span>
+                  ${depBadge}
+                </div>
+                <div style="font-size:12px;color:var(--muted);margin-top:3px" class="num">
+                  ${esc(u.correo)} · Saldo: <strong class="t-green">${fmtMoney(u.saldo)}</strong>
+                  ${u.jugador_id ? ` · ${esc(u.posicion || '')}${u.dorsal ? ` #${u.dorsal}` : ''}` : ''}
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm btn-orange" data-edit-urol="${u.id}">Designar roles</button>
+            </div>`;
+        }).join('') || '<div class="empty-state">Aún no hay usuarios registrados.</div>'}
+      </div>
+    </section>`;
+}
+
+function enlazarAdminUsuarios() {
+  const users = state.adminData?.usuarios || [];
+  const uMap = new Map(users.map((u) => [u.id, u]));
+
+  if ($('#inp-usr-search')) {
+    $('#inp-usr-search').oninput = (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      $$('.adm-usr-row').forEach((row) => {
+        row.classList.toggle('hidden', q !== '' && !(row.dataset.usearch || '').includes(q));
+      });
+    };
+  }
+
+  $$('[data-edit-urol]').forEach((b) => {
+    b.onclick = () => {
+      const u = uMap.get(Number(b.dataset.editUrol));
+      if (u) abrirModalRolesUsuario(u);
+    };
+  });
+}
+
+function abrirModalRolesUsuario(u) {
+  const eqs = state.adminData?.equipos || [];
+  const sinCuenta = state.adminData?.jugadores_sin_cuenta || [];
+  const eqMap = new Map(eqs.map((e) => [e.id, e]));
+  const esYo = u.id === state.data?.usuario?.id;
+
+  let depInicial = 'ninguno';
+  if (u.jugador_id) {
+    if (u.equipo_id === null) depInicial = 'libre';
+    else depInicial = u.es_capitan ? 'capitan' : 'jugador';
+  }
+
+  const m = openModal({
+    title: `Designar roles · ${esc(u.nombre)}`,
+    body: `
+      <form id="f-urol" class="stack">
+        <div style="font-size:12px;color:var(--muted);padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fafbfc">
+          <div><strong>${esc(u.correo)}</strong> · Saldo: <strong class="t-green num">${fmtMoney(u.saldo)}</strong></div>
+          <div style="margin-top:2px">Todos los usuarios (incluso administradores, capitanes y jugadores) pueden seguir apostando normalmente.</div>
+        </div>
+
+        <div class="field">
+          <label class="label" for="ur-sis">1. Rol en la plataforma</label>
+          <select id="ur-sis" name="rol_sistema" class="select" ${esYo ? 'disabled' : ''}>
+            <option value="usuario" ${u.rol !== 'admin' ? 'selected' : ''}>Usuario (participa y apuesta)</option>
+            <option value="admin" ${u.rol === 'admin' ? 'selected' : ''}>Administrador (puede confirmar resultados, fixture y roles)</option>
+          </select>
+          ${esYo ? '<div style="font-size:11px;color:var(--muted)">Tu propia cuenta mantiene Administrador para evitar bloqueo accidental.</div>' : ''}
+        </div>
+
+        <div class="field">
+          <label class="label" for="ur-dep">2. Rol deportivo en el torneo</label>
+          <select id="ur-dep" name="rol_deportivo" class="select">
+            <option value="ninguno" ${depInicial === 'ninguno' ? 'selected' : ''}>Solo participante (sin ficha de jugador)</option>
+            <option value="jugador" ${depInicial === 'jugador' ? 'selected' : ''}>Jugador de un equipo</option>
+            <option value="capitan" ${depInicial === 'capitan' ? 'selected' : ''}>Capitán de un equipo (acceso a Mercado de fichajes)</option>
+            <option value="libre" ${depInicial === 'libre' ? 'selected' : ''}>Agente libre (disponible para fichar)</option>
+          </select>
+        </div>
+
+        <div id="ur-dep-fields" class="stack" style="gap:8px">
+          <div id="ur-eq-wrap" class="field">
+            <label class="label" for="ur-eq">Equipo</label>
+            <select id="ur-eq" name="equipo_id" class="select">
+              ${eqs.map((e) => `<option value="${e.id}" ${u.equipo_id === e.id ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="label" for="ur-pos">Posición</label>
+              <select id="ur-pos" name="posicion" class="select">
+                ${['Delantero', 'Mediocampista', 'Defensa', 'Arquero'].map((p) => `<option ${u.posicion === p ? 'selected' : ''}>${p}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="ur-dor">Dorsal (opcional)</label>
+              <input id="ur-dor" name="dorsal" type="number" min="1" max="99" class="input num" value="${u.dorsal ?? ''}" placeholder="Ej. 10" />
+            </div>
+          </div>
+          ${(!u.jugador_id && sinCuenta.length) ? `
+            <div class="field">
+              <label class="label" for="ur-exj">Ficha de jugador a vincular</label>
+              <select id="ur-exj" name="jugador_existente_id" class="select">
+                <option value="">Crear nueva ficha con el nombre «${esc(u.nombre)}»</option>
+                ${sinCuenta.map((j) => {
+                  const eqNom = j.equipo_id ? (eqMap.get(j.equipo_id)?.nombre || 'Equipo') : 'Agente libre';
+                  return `<option value="${j.id}">Vincular a: ${esc(j.nombre)} (${esc(eqNom)} · ${esc(j.posicion)})</option>`;
+                }).join('')}
+              </select>
+            </div>` : ''}
+        </div>
+      </form>`,
+    footer: `<button type="button" class="btn btn-card" data-close>Cancelar</button><button type="button" id="btn-save-urol" class="btn btn-orange">Guardar roles</button>`,
+  });
+
+  const f = $('#f-urol', m.el);
+  const sinMapa = new Map(sinCuenta.map((j) => [j.id, j]));
+  const refrescar = () => {
+    const dep = f.rol_deportivo.value;
+    $('#ur-dep-fields', m.el).classList.toggle('hidden', dep === 'ninguno');
+    $('#ur-eq-wrap', m.el).classList.toggle('hidden', dep === 'ninguno' || dep === 'libre');
+  };
+  f.rol_deportivo.onchange = refrescar;
+  if ($('#ur-exj', m.el)) {
+    $('#ur-exj', m.el).onchange = (e) => {
+      const j = sinMapa.get(Number(e.target.value));
+      if (j) {
+        f.posicion.value = j.posicion;
+        f.dorsal.value = j.dorsal ?? '';
+        if (j.equipo_id) f.equipo_id.value = String(j.equipo_id);
+      }
+    };
+  }
+  refrescar();
+
+  $('#btn-save-urol', m.el).onclick = async () => {
+    const dep = f.rol_deportivo.value;
+    const body = {
+      rol_sistema: esYo ? 'admin' : f.rol_sistema.value,
+      rol_deportivo: dep,
+      equipo_id: (dep === 'jugador' || dep === 'capitan') ? Number(f.equipo_id.value) : null,
+      posicion: f.posicion.value,
+      dorsal: f.dorsal.value === '' ? null : Number(f.dorsal.value),
+      jugador_existente_id: $('#ur-exj', m.el)?.value ? Number($('#ur-exj', m.el).value) : null,
+    };
+    const btn = $('#btn-save-urol', m.el);
+    btn.disabled = true;
+    try {
+      await api(`/admin/usuarios/${u.id}/asignacion`, { method: 'PUT', body });
+      m.close();
+      toast(`Roles actualizados para ${u.nombre}`);
+      state.adminData = await api('/admin/resumen');
+      await cargarTodo();
+    } catch (ex) {
+      toast(ex.message, 'err');
+      btn.disabled = false;
+    }
   };
 }

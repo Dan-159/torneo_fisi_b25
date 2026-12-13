@@ -1,4 +1,4 @@
-# Torneo UNMSM — Liga Deportiva + Predicciones con Saldo Virtual
+# Torneo FISI — Liga Deportiva + Predicciones con Saldo Virtual
 
 Aplicación web deportiva recreativa (sin dinero real) y 100 % offline en el frontend (sin CDNs externos, fuente Inter local e íconos/escudos SVG inline), diseñada con interfaz estilo sportsbook web y móvil.
 

@@ -1,4 +1,4 @@
-/* TorneoUNMSM — Núcleo: SVG inline, Escudos con contraste WCAG, compatibilidad Combinada, API y Auth OTP */
+/* Torneo FISI — Núcleo: SVG inline, Escudos con contraste WCAG, compatibilidad Combinada, API y Auth OTP */
 'use strict';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -38,6 +38,10 @@ const SVG_PATHS = {
   stats: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
   live: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M7.5 7.5a6.5 6.5 0 0 0 0 9M16.5 7.5a6.5 6.5 0 0 1 0 9"/>',
   builder: '<circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  swap: '<path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/>',
+  undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
 };
 
 function svgIcon(name, cls = 'ic') {
@@ -79,6 +83,15 @@ const state = {
   adminSub: 'Torneo',
   adminMatchId: null,
   expanded: new Set(),
+  // Plantillas, Mercado de Fichajes y Ofertas
+  plantillasData: null,
+  plantillasOpen: new Set(),
+  mercadoData: null,
+  mercadoTab: 'Buscar', // 'Buscar' | 'Enviadas' | 'Historial'
+  mercadoFilter: 'Todos', // 'Todos' | 'Libres' | 'Otros'
+  mercadoQuery: '',
+  ofertasData: null,
+  adminFichajesData: null,
   // Vista estilo Betano Web (3 columnas)
   activeMatchId: null, // null = Inicio / Súmate a la Acción | number = Detalle de partido Betano
   marketTab: 'Populares', // 'Populares' | 'Goles' | 'Jugadores' | 'Mitades' | 'Marcador' | 'Todos'

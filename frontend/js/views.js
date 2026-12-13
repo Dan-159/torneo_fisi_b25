@@ -1,4 +1,4 @@
-/* TorneoUNMSM — Interfaz Web Exacta estilo Betano (3 columnas, Súmate a la Acción, Detalle Bet Builder, Mis Apuestas, Estadísticas y Cupón Deslizable) */
+/* Torneo FISI — Interfaz Web estilo Betano + Plantillas y Mercado de Fichajes */
 'use strict';
 
 function getRoutes() {
@@ -47,14 +47,27 @@ function renderTopAndNav() {
   }
 
   if (u) {
+    const pj = d.perfil_jugador || {};
+    const cntNotif = Number(pj.ofertas_pendientes || 0) + Number(pj.notificaciones_no_leidas || 0);
     $('#top-user').innerHTML = `
+      <button type="button" id="btn-open-ofertas" class="bt-bell-btn" aria-label="Ofertas y notificaciones" title="Ofertas recibidas y notificaciones">
+        ${svgIcon('bell', 'ic-sm')}<span>Ofertas</span>
+        ${cntNotif > 0 ? `<span class="bt-bell-badge num">${cntNotif}</span>` : ''}
+      </button>
       <span class="bal-pill num" title="Saldo virtual disponible">${fmtMoney(u.saldo)}</span>
       <button type="button" id="btn-logout" class="bt-top-icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión (${esc(u.nombre)})">
         ${svgIcon('logout', 'ic-sm')}
       </button>`;
+    $('#btn-open-ofertas').onclick = () => {
+      state.route = 'ofertas';
+      location.hash = '#/ofertas';
+      renderView();
+    };
     $('#btn-logout').onclick = async () => {
       await api('/auth/logout', { method: 'POST' });
       state.slip = [];
+      state.mercadoData = null;
+      state.ofertasData = null;
       toast('Sesión cerrada');
       await cargarTodo();
     };
@@ -67,7 +80,8 @@ function renderTopAndNav() {
   }
 
   const routes = getRoutes();
-  if (!routes.some((r) => r.id === state.route)) state.route = 'partidos';
+  const extraRoutes = new Set(['mercado', 'ofertas']);
+  if (!routes.some((r) => r.id === state.route) && !extraRoutes.has(state.route)) state.route = 'partidos';
 
   $('#nav-desktop').innerHTML = routes.map((r) => `
     <a href="#/${r.id}" class="nav-d-btn ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
@@ -107,6 +121,9 @@ function renderSidebarLeft() {
   const vivos = all.filter((p) => p.estado === 'En vivo').length;
   const tabla = state.data.tabla || [];
   const esAdmin = state.data.usuario?.rol === 'admin';
+  const pj = state.data.perfil_jugador || {};
+  const mkt = state.data.mercado || {};
+  const cntNotif = Number(pj.ofertas_pendientes || 0) + Number(pj.notificaciones_no_leidas || 0);
 
   // Fases únicas con conteo
   const fasesMap = new Map();
@@ -130,6 +147,19 @@ function renderSidebarLeft() {
       <button type="button" class="bt-side-link ${state.route === 'tabla' && state.tablaSub === 'Goleadores' ? 'active' : ''}" data-sl-go="tabla-gol">
         <span class="bt-side-link-in">${svgIcon('bolt', 'ic-sm')}<span>Goleadores del Torneo</span></span>
       </button>
+      <button type="button" class="bt-side-link ${state.route === 'tabla' && state.tablaSub === 'Plantillas' ? 'active' : ''}" data-sl-go="tabla-plan">
+        <span class="bt-side-link-in">${svgIcon('users', 'ic-sm')}<span>Plantillas de Equipos</span></span>
+      </button>
+      ${(pj.es_capitan || esAdmin) ? `
+        <button type="button" class="bt-side-link ${state.route === 'mercado' ? 'active' : ''}" data-sl-go="mercado">
+          <span class="bt-side-link-in">${svgIcon('swap', 'ic-sm')}<span>Mercado de Fichajes</span></span>
+          <span class="badge ${mkt.abierto ? 'b-fin' : 'b-void'}" style="text-decoration:none">${mkt.abierto ? 'Abierto' : 'Cerrado'}</span>
+        </button>` : ''}
+      ${state.data.usuario ? `
+        <button type="button" class="bt-side-link ${state.route === 'ofertas' ? 'active' : ''}" data-sl-go="ofertas">
+          <span class="bt-side-link-in">${svgIcon('bell', 'ic-sm')}<span>Ofertas y Avisos</span></span>
+          ${cntNotif > 0 ? `<span class="badge b-tu num">${cntNotif}</span>` : ''}
+        </button>` : ''}
       <button type="button" class="bt-side-link ${state.route === 'ranking' ? 'active' : ''}" data-sl-go="ranking">
         <span class="bt-side-link-in">${svgIcon('crown', 'ic-sm')}<span>Ranking de Pronosticadores</span></span>
       </button>
@@ -183,6 +213,16 @@ function renderSidebarLeft() {
         state.tablaSub = 'Goleadores';
         state.route = 'tabla';
         location.hash = '#/tabla';
+      } else if (dest === 'tabla-plan') {
+        state.tablaSub = 'Plantillas';
+        state.route = 'tabla';
+        location.hash = '#/tabla';
+      } else if (dest === 'mercado') {
+        state.route = 'mercado';
+        location.hash = '#/mercado';
+      } else if (dest === 'ofertas') {
+        state.route = 'ofertas';
+        location.hash = '#/ofertas';
       } else if (dest === 'ranking') {
         state.route = 'ranking';
         location.hash = '#/ranking';
@@ -1308,13 +1348,308 @@ function renderPartidos() {
   });
 }
 
-/* ================================================================ 2. TABLA Y FIXTURE */
-function renderTabla() {
-  const subs = ['Tabla', 'Goleadores', 'Fixture'];
+/* ================================================================ 2. TABLA, FIXTURE Y PLANTILLAS */
+function labelTipoMovimiento(tipo) {
+  const m = { fichaje: 'Fichaje', admin: 'Admin', liberacion: 'Liberación', reversion: 'Reversión' };
+  return m[tipo] || tipo;
+}
+
+function abrirModalMovimientos(movimientos) {
+  const lista = movimientos || [];
+  openModal({
+    title: `Movimientos recientes (${lista.length})`,
+    body: lista.length ? `
+      <div class="stack" style="gap:8px">
+        ${lista.map((m) => `
+          <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:${m.revertido ? '#f9fafb' : '#fff'}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap">
+              <strong>${esc(m.jugador_nombre)}</strong>
+              <div style="display:flex;gap:5px;align-items:center">
+                <span class="badge ${m.tipo === 'fichaje' ? 'b-fin' : (m.tipo === 'reversion' ? 'b-void' : 'b-open')}" style="text-decoration:none">${esc(labelTipoMovimiento(m.tipo))}</span>
+                ${m.revertido ? '<span class="badge b-void">Revertido</span>' : ''}
+              </div>
+            </div>
+            <div style="font-size:12.5px;color:var(--text)">
+              <span class="t-muted">${esc(m.de_equipo_nombre)}</span> → <strong>${esc(m.a_equipo_nombre)}</strong>
+            </div>
+            ${m.nota ? `<div style="font-size:11.5px;color:var(--muted);margin-top:3px">${esc(m.nota)}</div>` : ''}
+            <div style="font-size:11px;color:var(--muted);margin-top:3px" class="num">${fmtFechaHora(m.fecha)}</div>
+          </div>`).join('')}
+      </div>` : `<div class="empty-state">Aún no se registran movimientos de fichajes en el torneo.</div>`,
+    footer: `<button type="button" class="btn btn-card" data-close>Cerrar</button>`,
+  });
+}
+
+async function abrirModalConfirmarOferta(cand, mercadoInfo) {
+  let md = mercadoInfo;
+  if (!md || !md.mi_equipo) {
+    try {
+      md = await api('/mercado');
+      state.mercadoData = md;
+    } catch (ex) {
+      toast(ex.message, 'err');
+      return;
+    }
+  }
+  if (!md.mi_equipo) {
+    toast('Tu cuenta no está asignada como capitán de ningún equipo.', 'err');
+    return;
+  }
+  const proy = (md.mi_cantidad || 0) + 1;
+  const maxP = md.mercado?.plantilla_max || 12;
+  const eqActualTxt = cand.equipo_nombre || (cand.equipo ? cand.equipo.nombre : 'Agente libre');
+
+  const m = openModal({
+    title: `Ofrecer fichaje a ${esc(cand.nombre)}`,
+    body: `
+      <form id="f-send-offer" class="stack">
+        <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fafbfc;font-size:13px">
+          <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:5px">
+            <span class="t-muted">Jugador</span>
+            <strong>${esc(cand.nombre)} (${esc(cand.posicion)})</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:5px">
+            <span class="t-muted">Equipo actual</span>
+            <strong>${esc(eqActualTxt)}</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:8px">
+            <span class="t-muted">Tu plantilla (${esc(md.mi_equipo.nombre)})</span>
+            <strong class="num t-orange">${md.mi_cantidad}/${maxP} → ${proy}/${maxP}</strong>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="of-msg">Mensaje opcional para el jugador (máx. 140 caracteres)</label>
+          <textarea id="of-msg" name="mensaje" maxlength="140" rows="3" class="input" style="min-height:76px;padding:9px 11px;resize:vertical" placeholder="Ej. Te queremos de titular en la fecha 2"></textarea>
+          <div id="of-msg-cnt" class="num" style="font-size:11px;color:var(--muted);text-align:right">0 / 140</div>
+        </div>
+        <div style="font-size:12px;color:var(--muted)">
+          La oferta permanecerá pendiente durante ${md.mercado?.expira_horas || 48} horas o hasta que el jugador responda.
+        </div>
+      </form>`,
+    footer: `<button type="button" class="btn btn-card" data-close>Cancelar</button><button type="button" id="btn-confirm-send-offer" class="btn btn-orange">Enviar oferta</button>`,
+  });
+
+  const ta = $('#of-msg', m.el);
+  const cnt = $('#of-msg-cnt', m.el);
+  ta.oninput = () => { cnt.textContent = `${ta.value.length} / 140`; };
+
+  $('#btn-confirm-send-offer', m.el).onclick = async () => {
+    const btn = $('#btn-confirm-send-offer', m.el);
+    btn.disabled = true;
+    try {
+      await api('/mercado/ofertas', {
+        method: 'POST',
+        body: { jugador_id: cand.id, mensaje: ta.value },
+      });
+      m.close();
+      toast(`Oferta enviada a ${cand.nombre}`);
+      state.mercadoData = null;
+      state.plantillasData = null;
+      await cargarTodo();
+    } catch (ex) {
+      toast(ex.message, 'err');
+      btn.disabled = false;
+    }
+  };
+}
+
+async function abrirModalPerfilJugador(jugadorId) {
+  let pf = null;
+  try {
+    pf = await api(`/jugadores/${jugadorId}/perfil`);
+  } catch (ex) {
+    toast(ex.message, 'err');
+    return;
+  }
+  const eq = pf.equipo;
+  const mostrarBtnOferta = pf.viewer_es_capitan && (!eq || eq.id !== pf.viewer_equipo_id);
+  const m = openModal({
+    title: `${pf.dorsal ? `#${pf.dorsal} · ` : ''}${esc(pf.nombre)}`,
+    body: `
+      <div class="stack">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fafbfc">
+          <div style="display:flex;align-items:center;gap:10px">
+            ${eq ? escudoSVG(eq, true) : '<span class="pill-free" style="font-size:12px;padding:4px 10px">Agente libre</span>'}
+            <div>
+              <div class="fw-700" style="font-size:14px">${eq ? esc(eq.nombre) : 'Sin equipo actual'}</div>
+              <div style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">
+                <span>${esc(pf.posicion)}</span>
+                ${pf.dorsal ? `<span class="num">· Dorsal #${pf.dorsal}</span>` : ''}
+                ${pf.es_capitan ? '<span class="pill-cap">C · Capitán</span>' : ''}
+              </div>
+            </div>
+          </div>
+          <div style="text-align:right">
+            <div class="num fw-700 t-orange" style="font-size:20px">${pf.goles}</div>
+            <div style="font-size:11px;color:var(--muted)">Goles torneo</div>
+          </div>
+        </div>
+
+        ${mostrarBtnOferta ? `
+          <div style="display:flex;flex-direction:column;align-items:stretch;gap:4px">
+            <button type="button" id="btn-pf-ofrecer" class="btn btn-orange btn-full btn-offer-dis" ${pf.puede_ofrecer ? '' : 'disabled'}>
+              ${svgIcon('swap', 'ic-sm')}<span>Ofrecer fichaje</span>
+            </button>
+            ${!pf.puede_ofrecer && pf.razon_bloqueo ? `<div class="offer-reason" style="text-align:center">${esc(pf.razon_bloqueo)}</div>` : ''}
+          </div>` : ''}
+
+        <div>
+          <div class="label" style="margin-bottom:6px">Historial de movimientos (${(pf.historial || []).length})</div>
+          ${(pf.historial || []).length ? `
+            <div class="stack" style="gap:6px">
+              ${pf.historial.map((mv) => `
+                <div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px">
+                  <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
+                    <span><span class="t-muted">${esc(mv.de_equipo_nombre)}</span> → <strong>${esc(mv.a_equipo_nombre)}</strong></span>
+                    <span class="badge ${mv.tipo === 'fichaje' ? 'b-fin' : 'b-open'}" style="text-decoration:none">${esc(labelTipoMovimiento(mv.tipo))}</span>
+                  </div>
+                  ${mv.nota ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(mv.nota)}</div>` : ''}
+                  <div style="font-size:10.5px;color:var(--muted);margin-top:2px" class="num">${fmtFechaHora(mv.fecha)}</div>
+                </div>`).join('')}
+            </div>` : `<div style="font-size:12.5px;color:var(--muted);padding:10px;border:1px dashed var(--border);border-radius:8px;text-align:center">Sin movimientos registrados aún.</div>`}
+        </div>
+      </div>`,
+    footer: `<button type="button" class="btn btn-card" data-close>Cerrar</button>`,
+  });
+
+  if ($('#btn-pf-ofrecer', m.el) && pf.puede_ofrecer) {
+    $('#btn-pf-ofrecer', m.el).onclick = () => {
+      m.close();
+      abrirModalConfirmarOferta({
+        id: pf.id,
+        nombre: pf.nombre,
+        posicion: pf.posicion,
+        equipo_nombre: eq ? eq.nombre : 'Agente libre',
+      }, state.mercadoData);
+    };
+  }
+}
+
+async function renderTabla() {
+  const subs = ['Tabla', 'Goleadores', 'Fixture', 'Plantillas'];
+  if (!subs.includes(state.tablaSub)) state.tablaSub = 'Tabla';
   const cupos = Number(state.data.torneo.cupos_clasificacion || 4);
   let body = '';
 
-  if (state.tablaSub === 'Tabla') {
+  if (state.tablaSub === 'Plantillas') {
+    try {
+      state.plantillasData = await api('/plantillas');
+    } catch (ex) {
+      $('#view').innerHTML = `<div class="alert err">No se pudieron cargar las plantillas: ${esc(ex.message)}</div>`;
+      return;
+    }
+    const pl = state.plantillasData;
+    const mkt = pl.mercado || {};
+    const pj = state.data.perfil_jugador || {};
+    const puedeVerMercado = pj.es_capitan || state.data.usuario?.rol === 'admin';
+    const eqs = pl.equipos || [];
+    const libres = pl.agentes_libres || [];
+    const movs = pl.movimientos || [];
+
+    // Por defecto abrir el equipo del usuario o el primero para mostrar cómo se ven las filas
+    if (state.plantillasOpen.size === 0 && eqs.length) {
+      state.plantillasOpen.add(pj.equipo_id || eqs[0].id);
+    }
+
+    body = `
+      <div class="market-banner ${mkt.abierto ? '' : 'closed'}">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="badge ${mkt.abierto ? 'b-fin' : 'b-void'}" style="text-decoration:none">
+              Mercado ${mkt.abierto ? 'Abierto' : 'Cerrado'}
+            </span>
+            <span class="num" style="font-size:12px;color:var(--muted)">
+              Plantilla: ${mkt.plantilla_min}–${mkt.plantilla_max} jugadores
+            </span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px" class="num">
+            ${mkt.abierto && mkt.cierra_en ? `Cierra: ${fmtFechaHora(mkt.cierra_en)}` : (mkt.abierto ? 'Sin fecha límite configurada' : 'El mercado de fichajes se encuentra cerrado actualmente.')}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button type="button" id="btn-ver-movimientos" class="btn btn-card btn-sm">
+            ${svgIcon('swap', 'ic-sm')}<span>Movimientos (${movs.length})</span>
+          </button>
+          ${puedeVerMercado ? `
+            <button type="button" id="btn-ir-mercado" class="btn btn-orange btn-sm">
+              <span>Mercado de fichajes</span>${svgIcon('chevronRight', 'ic-sm')}
+            </button>` : ''}
+        </div>
+      </div>
+
+      ${eqs.map((eq) => {
+        const abierto = state.plantillasOpen.has(eq.id);
+        return `
+          <section class="roster-card">
+            <button type="button" class="roster-hdr" data-toggle-roster="${eq.id}" aria-expanded="${abierto ? 'true' : 'false'}">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+                ${escudoSVG(eq)}
+                <div style="min-width:0">
+                  <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+                    <strong style="font-size:14px">${esc(eq.nombre)}</strong>
+                    <span class="num" style="font-size:12px;font-weight:700;color:var(--muted)">${eq.cantidad}/${mkt.plantilla_max}</span>
+                    ${eq.incompleta ? '<span class="pill-warn">Plantilla incompleta</span>' : ''}
+                  </div>
+                  <div style="font-size:11.5px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    ${eq.capitan ? `<span class="pill-cap">C</span><span>${esc(eq.capitan.nombre)}</span>` : '<span>Sin capitán asignado</span>'}
+                  </div>
+                </div>
+              </div>
+              <span style="color:var(--muted)">${svgIcon(abierto ? 'chevronUp' : 'chevronDown', 'ic-sm')}</span>
+            </button>
+            ${abierto ? `
+              <div class="roster-body">
+                ${(eq.jugadores || []).map((j) => `
+                  <button type="button" class="player-row" data-open-player="${j.id}">
+                    <div class="player-row-left">
+                      <span class="player-dorsal num">${j.dorsal ? '#' + j.dorsal : '–'}</span>
+                      <div style="min-width:0">
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                          <span class="fw-700" style="font-size:13px">${esc(j.nombre)}</span>
+                          ${j.es_capitan ? '<span class="pill-cap">C</span>' : ''}
+                        </div>
+                        <div style="font-size:11.5px;color:var(--muted)">${esc(j.posicion)}</div>
+                      </div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+                      <span class="num" style="font-size:12px;font-weight:700;color:${j.goles > 0 ? 'var(--orange)' : 'var(--muted)'}">${j.goles} ${j.goles === 1 ? 'gol' : 'goles'}</span>
+                      <span style="color:var(--muted)">${svgIcon('chevronRight', 'ic-sm')}</span>
+                    </div>
+                  </button>`).join('') || '<div class="empty-state" style="padding:12px">Este equipo aún no tiene jugadores.</div>'}
+              </div>` : ''}
+          </section>`;
+      }).join('') || '<div class="card empty-state">Aún no hay equipos registrados.</div>'}
+
+      <section class="roster-card">
+        <div class="roster-hdr" style="cursor:default">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="pill-free">Libre</span>
+            <strong style="font-size:14px">Agentes libres</strong>
+            <span class="num" style="font-size:12px;color:var(--muted)">(${libres.length})</span>
+          </div>
+          <span style="font-size:11.5px;color:var(--muted)">Jugadores sin equipo actual</span>
+        </div>
+        <div class="roster-body">
+          ${libres.map((j) => `
+            <button type="button" class="player-row" data-open-player="${j.id}">
+              <div class="player-row-left">
+                <span class="player-dorsal num">${j.dorsal ? '#' + j.dorsal : '–'}</span>
+                <div style="min-width:0">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <span class="fw-700" style="font-size:13px">${esc(j.nombre)}</span>
+                    <span class="pill-free">Libre</span>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--muted)">${esc(j.posicion)}</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+                <span class="num" style="font-size:12px;font-weight:700;color:${j.goles > 0 ? 'var(--orange)' : 'var(--muted)'}">${j.goles} ${j.goles === 1 ? 'gol' : 'goles'}</span>
+                <span style="color:var(--muted)">${svgIcon('chevronRight', 'ic-sm')}</span>
+              </div>
+            </button>`).join('') || '<div class="empty-state" style="padding:12px">No hay agentes libres registrados por ahora.</div>'}
+        </div>
+      </section>`;
+  } else if (state.tablaSub === 'Tabla') {
     const rows = state.data.tabla || [];
     body = `
       <div class="card">
@@ -1414,6 +1749,409 @@ function renderTabla() {
     <div class="stack">${body}</div>`;
 
   $$('[data-tsub]').forEach((b) => { b.onclick = () => { state.tablaSub = b.dataset.tsub; renderView(); }; });
+
+  if (state.tablaSub === 'Plantillas') {
+    if ($('#btn-ver-movimientos')) {
+      $('#btn-ver-movimientos').onclick = () => abrirModalMovimientos(state.plantillasData?.movimientos || []);
+    }
+    if ($('#btn-ir-mercado')) {
+      $('#btn-ir-mercado').onclick = () => {
+        state.route = 'mercado';
+        location.hash = '#/mercado';
+        renderView();
+      };
+    }
+    $$('[data-toggle-roster]').forEach((b) => {
+      b.onclick = () => {
+        const id = Number(b.dataset.toggleRoster);
+        if (state.plantillasOpen.has(id)) state.plantillasOpen.delete(id);
+        else state.plantillasOpen.add(id);
+        renderTabla();
+      };
+    });
+    $$('[data-open-player]').forEach((b) => {
+      b.onclick = () => abrirModalPerfilJugador(Number(b.dataset.openPlayer));
+    });
+  }
+}
+
+/* ================================================================ 2B. MERCADO DE FICHAJES (CAPITANES Y ADMIN) */
+async function renderMercado() {
+  const u = state.data?.usuario;
+  if (!u) {
+    $('#view').innerHTML = `
+      <div class="screen-head"><h1 class="screen-title">Mercado de fichajes</h1></div>
+      <div class="card empty-state">
+        <p style="margin:0 0 12px">Inicia sesión con tu cuenta de capitán para buscar jugadores y enviar ofertas.</p>
+        <button type="button" id="btn-mkt-login" class="btn btn-green">Ingresar</button>
+      </div>`;
+    $('#btn-mkt-login').onclick = () => abrirModalAuth('login');
+    return;
+  }
+
+  try {
+    state.mercadoData = await api('/mercado');
+  } catch (ex) {
+    $('#view').innerHTML = `
+      <div class="screen-head"><h1 class="screen-title">Mercado de fichajes</h1></div>
+      <div class="alert err">${esc(ex.message)}</div>`;
+    return;
+  }
+
+  const md = state.mercadoData;
+  const mkt = md.mercado || {};
+  const tab = state.mercadoTab || 'Buscar';
+  const filtro = state.mercadoFilter || 'Todos';
+  const q = (state.mercadoQuery || '').trim().toLowerCase();
+
+  let tabBody = '';
+  if (tab === 'Buscar') {
+    const cands = (md.candidatos || []).filter((c) => {
+      if (filtro === 'Libres' && c.equipo_id !== null) return false;
+      if (filtro === 'Otros' && c.equipo_id === null) return false;
+      if (q && !c.nombre.toLowerCase().includes(q) && !c.equipo_nombre.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    tabBody = `
+      <div class="card stack" style="gap:10px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+          <div class="chips" style="margin:0">
+            ${[['Todos', 'Todos'], ['Libres', 'Agentes libres'], ['Otros', 'De otros equipos']].map(([id, lbl]) => `
+              <button type="button" class="chip ${filtro === id ? 'active' : ''}" data-mkf="${id}">${lbl}</button>`).join('')}
+          </div>
+          <input id="inp-mercado-q" type="search" class="input" style="max-width:260px;min-height:38px"
+                 value="${esc(state.mercadoQuery || '')}" placeholder="Buscar jugador por nombre..." />
+        </div>
+      </div>
+
+      <div class="stack" style="gap:8px">
+        ${cands.map((c) => `
+          <div class="offer-card" style="flex-direction:row;align-items:center;justify-content:space-between;gap:12px">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;cursor:pointer" data-mk-profile="${c.id}">
+              ${c.equipo_id !== null
+                ? escudoSVG({ abreviatura: c.equipo_abrev, color: c.equipo_color })
+                : '<span class="pill-free">Libre</span>'}
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong style="font-size:13.5px">${esc(c.nombre)}</strong>
+                  ${c.dorsal ? `<span class="num t-muted" style="font-size:11.5px">#${c.dorsal}</span>` : ''}
+                  ${c.es_capitan ? '<span class="pill-cap">C</span>' : ''}
+                </div>
+                <div style="font-size:12px;color:var(--muted)">
+                  ${esc(c.posicion)} · ${esc(c.equipo_nombre)} · <span class="num">${c.goles} ${c.goles === 1 ? 'gol' : 'goles'}</span>
+                </div>
+              </div>
+            </div>
+            <div class="offer-action-wrap">
+              <button type="button" class="btn btn-orange btn-sm btn-offer-dis" data-mk-offer="${c.id}" ${c.puede_ofrecer ? '' : 'disabled'}>
+                Ofrecer
+              </button>
+              ${!c.puede_ofrecer && c.razon_bloqueo ? `<div class="offer-reason">${esc(c.razon_bloqueo)}</div>` : ''}
+            </div>
+          </div>`).join('') || '<div class="card empty-state">No se encontraron jugadores con ese filtro.</div>'}
+      </div>`;
+  } else if (tab === 'Enviadas') {
+    const env = md.enviadas || [];
+    tabBody = env.length ? `
+      <div class="stack" style="gap:8px">
+        ${env.map((o) => `
+          <div class="offer-card">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+              <div>
+                <div class="fw-700" style="font-size:14px">${esc(o.jugador_nombre)} <span class="t-muted" style="font-weight:500;font-size:12px">(${esc(o.jugador_posicion)})</span></div>
+                <div style="font-size:12px;color:var(--muted)">Origen: ${esc(o.equipo_origen_nombre)} · Enviada ${fmtFechaHora(o.creada_en)}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="offer-st ${esc(o.estado)}">${esc(o.estado)}</span>
+                ${o.tiempo_restante ? `<span class="num" style="font-size:12px;color:var(--orange);font-weight:700">Vence en ${esc(o.tiempo_restante)}</span>` : ''}
+              </div>
+            </div>
+            ${o.mensaje ? `<div style="font-size:12.5px;background:#fafbfc;border:1px solid var(--border);border-radius:8px;padding:8px 10px">«${esc(o.mensaje)}»</div>` : ''}
+            <div style="display:flex;justify-content:flex-end">
+              <button type="button" class="btn btn-card btn-sm" data-cancel-offer="${o.id}">Cancelar oferta</button>
+            </div>
+          </div>`).join('')}
+      </div>` : `<div class="card empty-state">No tienes ofertas pendientes enviadas en este momento.</div>`;
+  } else {
+    const hist = md.historial || [];
+    tabBody = hist.length ? `
+      <div class="stack" style="gap:8px">
+        ${hist.map((o) => `
+          <div class="offer-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div>
+                <div class="fw-700" style="font-size:13.5px">${esc(o.jugador_nombre)} <span class="t-muted" style="font-weight:500;font-size:12px">(${esc(o.equipo_origen_nombre)})</span></div>
+                <div style="font-size:11.5px;color:var(--muted)" class="num">${fmtFechaHora(o.respondida_en || o.creada_en)}</div>
+              </div>
+              <span class="offer-st ${esc(o.estado)}">${esc(o.estado)}</span>
+            </div>
+            ${o.motivo_rechazo ? `<div style="font-size:12px;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:7px 10px">Motivo: «${esc(o.motivo_rechazo)}»</div>` : ''}
+          </div>`).join('')}
+      </div>` : `<div class="card empty-state">Aún no hay ofertas resueltas en tu historial.</div>`;
+  }
+
+  $('#view').innerHTML = `
+    <div class="screen-head">
+      <div>
+        <h1 class="screen-title">Mercado de fichajes</h1>
+        <p class="screen-sub">Gestiona incorporaciones para tu equipo con validación automática de reglas</p>
+      </div>
+      <button type="button" id="btn-mkt-back-plan" class="btn btn-card btn-sm">${svgIcon('chevronLeft', 'ic-sm')}<span>Plantillas</span></button>
+    </div>
+
+    <div class="market-banner ${mkt.abierto ? '' : 'closed'}" style="margin-bottom:12px">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="badge ${mkt.abierto ? 'b-fin' : 'b-void'}" style="text-decoration:none">Mercado ${mkt.abierto ? 'Abierto' : 'Cerrado'}</span>
+          ${mkt.abierto && mkt.cierra_en ? `<span class="num" style="font-size:12px;color:var(--muted)">Cierra: ${fmtFechaHora(mkt.cierra_en)}</span>` : ''}
+        </div>
+        ${md.mi_equipo ? `
+          <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
+            ${escudoSVG(md.mi_equipo)}
+            <strong style="font-size:13.5px">${esc(md.mi_equipo.nombre)}</strong>
+            <span class="num" style="font-size:12.5px;color:var(--muted)">${md.mi_cantidad}/${mkt.plantilla_max} jugadores</span>
+            ${md.mi_cantidad < mkt.plantilla_min ? '<span class="pill-warn">Plantilla incompleta</span>' : ''}
+          </div>` : `<div style="font-size:12px;color:var(--muted);margin-top:5px">Vista de administrador · Para movimientos directos usa Admin → Fichajes.</div>`}
+      </div>
+    </div>
+
+    <div class="chips">
+      <button type="button" class="chip ${tab === 'Buscar' ? 'active' : ''}" data-mktab="Buscar">Buscar</button>
+      <button type="button" class="chip ${tab === 'Enviadas' ? 'active' : ''}" data-mktab="Enviadas">Enviadas (${(md.enviadas || []).length})</button>
+      <button type="button" class="chip ${tab === 'Historial' ? 'active' : ''}" data-mktab="Historial">Historial (${(md.historial || []).length})</button>
+    </div>
+
+    <div class="stack">${tabBody}</div>`;
+
+  $('#btn-mkt-back-plan').onclick = () => {
+    state.tablaSub = 'Plantillas';
+    state.route = 'tabla';
+    location.hash = '#/tabla';
+    renderView();
+  };
+  $$('[data-mktab]').forEach((b) => { b.onclick = () => { state.mercadoTab = b.dataset.mktab; renderMercado(); }; });
+  $$('[data-mkf]').forEach((b) => { b.onclick = () => { state.mercadoFilter = b.dataset.mkf; renderMercado(); }; });
+  const inpQ = $('#inp-mercado-q');
+  if (inpQ) {
+    inpQ.oninput = (e) => {
+      state.mercadoQuery = e.target.value;
+      const pos = e.target.selectionStart;
+      renderMercado().then(() => {
+        const el2 = $('#inp-mercado-q');
+        if (el2) { el2.focus(); el2.setSelectionRange(pos, pos); }
+      });
+    };
+  }
+  $$('[data-mk-profile]').forEach((el) => {
+    el.onclick = () => abrirModalPerfilJugador(Number(el.dataset.mkProfile));
+  });
+  const candMap = new Map((md.candidatos || []).map((c) => [c.id, c]));
+  $$('[data-mk-offer]').forEach((b) => {
+    b.onclick = () => {
+      const c = candMap.get(Number(b.dataset.mkOffer));
+      if (c && c.puede_ofrecer) abrirModalConfirmarOferta(c, md);
+    };
+  });
+  $$('[data-cancel-offer]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('¿Cancelar esta oferta pendiente?')) return;
+      try {
+        await api(`/mercado/ofertas/${b.dataset.cancelOffer}/cancelar`, { method: 'POST' });
+        toast('Oferta cancelada');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+}
+
+/* ================================================================ 2C. OFERTAS RECIBIDAS Y NOTIFICACIONES (JUGADORES) */
+async function renderOfertas() {
+  const u = state.data?.usuario;
+  if (!u) {
+    $('#view').innerHTML = `
+      <div class="screen-head"><h1 class="screen-title">Ofertas y Notificaciones</h1></div>
+      <div class="card empty-state">
+        <p style="margin:0 0 12px">Inicia sesión para revisar ofertas de fichaje recibidas y tus notificaciones del torneo.</p>
+        <button type="button" id="btn-of-login" class="btn btn-green">Ingresar</button>
+      </div>`;
+    $('#btn-of-login').onclick = () => abrirModalAuth('login');
+    return;
+  }
+
+  try {
+    state.ofertasData = await api('/mis-ofertas');
+  } catch (ex) {
+    $('#view').innerHTML = `<div class="alert err">${esc(ex.message)}</div>`;
+    return;
+  }
+
+  const od = state.ofertasData;
+  const jug = od.jugador || {};
+  const pends = od.pendientes || [];
+  const hist = od.historial || [];
+  const notifs = od.notificaciones || [];
+  const noLeidas = notifs.filter((n) => !n.leida).length;
+
+  $('#view').innerHTML = `
+    <div class="screen-head">
+      <div>
+        <h1 class="screen-title">Ofertas y Notificaciones</h1>
+        <p class="screen-sub">
+          Rol: <strong>${u.rol === 'admin' ? 'Administrador' : 'Usuario'}</strong>
+          ${jug.jugador_id
+            ? ` · Jugador: <strong>${esc(jug.jugador_nombre)}</strong> (${jug.equipo_nombre ? esc(jug.equipo_nombre) : 'Agente libre'}${jug.es_capitan ? ' · Capitán' : ''})`
+            : ' · Participante sin ficha de jugador (puedes apostar normalmente; el admin puede asignarte equipo si juegas).'}
+        </p>
+      </div>
+      ${jug.es_capitan ? `<button type="button" id="btn-of-go-mkt" class="btn btn-orange btn-sm">Ir al Mercado</button>` : ''}
+    </div>
+
+    <div class="stack">
+      <section class="card stack" style="gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <h2 style="margin:0;font-size:15px">Ofertas recibidas pendientes (${pends.length})</h2>
+          <span class="badge ${od.mercado?.abierto ? 'b-fin' : 'b-void'}" style="text-decoration:none">
+            Mercado ${od.mercado?.abierto ? 'Abierto' : 'Cerrado'}
+          </span>
+        </div>
+        ${pends.length ? pends.map((o) => `
+          <div class="offer-card" style="background:#fafbfc">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:10px">
+                ${escudoSVG({ abreviatura: o.equipo_ofertante_abrev, color: o.equipo_ofertante_color }, true)}
+                <div>
+                  <div class="fw-700" style="font-size:14.5px">${esc(o.equipo_ofertante_nombre)}</div>
+                  <div style="font-size:12px;color:var(--muted)">Capitán: ${esc(o.capitan_nombre)}</div>
+                  <div style="font-size:12px;color:var(--muted)">Tu equipo actual: <strong>${esc(jug.equipo_nombre || 'Agente libre')}</strong></div>
+                </div>
+              </div>
+              <div style="text-align:right">
+                <span class="offer-st Pendiente">Pendiente</span>
+                ${o.tiempo_restante ? `<div class="num" style="font-size:12px;color:var(--orange);font-weight:700;margin-top:4px">Vence en ${esc(o.tiempo_restante)}</div>` : ''}
+              </div>
+            </div>
+            ${o.mensaje ? `<div style="font-size:13px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:9px 11px">«${esc(o.mensaje)}»</div>` : ''}
+            <div style="display:flex;justify-content:flex-end;align-items:flex-start;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-card btn-sm" data-rej-offer="${o.id}">Rechazar</button>
+              <div class="offer-action-wrap">
+                <button type="button" class="btn btn-green btn-sm btn-offer-dis" data-acc-offer="${o.id}" ${o.puede_aceptar ? '' : 'disabled'}>
+                  Aceptar
+                </button>
+                ${!o.puede_aceptar && o.motivo_bloqueo ? `<div class="offer-reason">${esc(o.motivo_bloqueo)}</div>` : ''}
+              </div>
+            </div>
+          </div>`).join('') : `<div class="empty-state" style="padding:14px">No tienes ofertas de fichaje pendientes.</div>`}
+      </section>
+
+      <section class="card stack" style="gap:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <h2 style="margin:0;font-size:15px">Notificaciones internas (${notifs.length})</h2>
+          ${noLeidas > 0 ? `<button type="button" id="btn-mark-notifs" class="btn btn-card btn-sm">Marcar leídas (${noLeidas})</button>` : ''}
+        </div>
+        ${notifs.length ? notifs.map((n) => `
+          <div class="notif-row ${n.leida ? '' : 'unread'}">
+            <div>
+              <div>${esc(n.mensaje)}</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:2px" class="num">${fmtFechaHora(n.fecha)}</div>
+            </div>
+            ${n.leida ? '' : '<span class="badge b-tu">Nueva</span>'}
+          </div>`).join('') : `<div class="empty-state" style="padding:14px">Sin notificaciones aún.</div>`}
+      </section>
+
+      ${hist.length ? `
+        <section class="card stack" style="gap:8px">
+          <h2 style="margin:0;font-size:15px">Historial de ofertas recibidas (${hist.length})</h2>
+          ${hist.map((o) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);flex-wrap:wrap">
+              <div>
+                <div class="fw-700" style="font-size:13px">${esc(o.equipo_ofertante_nombre)}</div>
+                <div style="font-size:11.5px;color:var(--muted)" class="num">${fmtFechaHora(o.respondida_en || o.creada_en)}</div>
+                ${o.motivo_rechazo ? `<div style="font-size:11.5px;color:var(--muted)">Tu motivo: «${esc(o.motivo_rechazo)}»</div>` : ''}
+              </div>
+              <span class="offer-st ${esc(o.estado)}">${esc(o.estado)}</span>
+            </div>`).join('')}
+        </section>` : ''}
+    </div>`;
+
+  if ($('#btn-of-go-mkt')) {
+    $('#btn-of-go-mkt').onclick = () => { state.route = 'mercado'; location.hash = '#/mercado'; renderView(); };
+  }
+  if ($('#btn-mark-notifs')) {
+    $('#btn-mark-notifs').onclick = async () => {
+      await api('/notificaciones/leer', { method: 'POST' });
+      toast('Notificaciones marcadas como leídas');
+      await cargarTodo();
+    };
+  }
+
+  const pendMap = new Map(pends.map((o) => [o.id, o]));
+  $$('[data-acc-offer]').forEach((b) => {
+    b.onclick = () => {
+      const o = pendMap.get(Number(b.dataset.accOffer));
+      if (!o || !o.puede_aceptar) return;
+      const textoCambio = jug.equipo_nombre
+        ? `Dejarás <strong>${esc(jug.equipo_nombre)}</strong> para unirte a <strong>${esc(o.equipo_ofertante_nombre)}</strong>.`
+        : `Te unirás a <strong>${esc(o.equipo_ofertante_nombre)}</strong> como nuevo integrante.`;
+      const m = openModal({
+        title: 'Confirmar fichaje',
+        body: `
+          <div class="stack">
+            <p style="margin:0;font-size:14px;line-height:1.5">${textoCambio}</p>
+            <div class="alert" style="font-size:12px">
+              Tus otras ofertas pendientes se anularán automáticamente y el cambio se registrará en Movimientos.
+            </div>
+          </div>`,
+        footer: `<button type="button" class="btn btn-card" data-close>Cancelar</button><button type="button" id="btn-do-acc" class="btn btn-green">Confirmar y aceptar</button>`,
+      });
+      $('#btn-do-acc', m.el).onclick = async () => {
+        const btn = $('#btn-do-acc', m.el);
+        btn.disabled = true;
+        try {
+          const r = await api(`/mis-ofertas/${o.id}/aceptar`, { method: 'POST' });
+          m.close();
+          toast(r.mensaje || '¡Fichaje completado!');
+          await cargarTodo();
+        } catch (ex) {
+          m.close();
+          toast(ex.message, 'err');
+          await cargarTodo();
+        }
+      };
+    };
+  });
+
+  $$('[data-rej-offer]').forEach((b) => {
+    b.onclick = () => {
+      const o = pendMap.get(Number(b.dataset.rejOffer));
+      if (!o) return;
+      const m = openModal({
+        title: `Rechazar oferta de ${esc(o.equipo_ofertante_nombre)}`,
+        body: `
+          <div class="field">
+            <label class="label" for="rej-mot">Motivo opcional (máx. 140 caracteres)</label>
+            <textarea id="rej-mot" maxlength="140" rows="3" class="input" style="min-height:76px;padding:9px 11px;resize:vertical" placeholder="Ej. Me quedaré en mi equipo actual esta fecha"></textarea>
+          </div>`,
+        footer: `<button type="button" class="btn btn-card" data-close>Cancelar</button><button type="button" id="btn-do-rej" class="btn btn-red">Rechazar oferta</button>`,
+      });
+      $('#btn-do-rej', m.el).onclick = async () => {
+        const btn = $('#btn-do-rej', m.el);
+        btn.disabled = true;
+        try {
+          await api(`/mis-ofertas/${o.id}/rechazar`, {
+            method: 'POST',
+            body: { motivo: $('#rej-mot', m.el).value },
+          });
+          m.close();
+          toast('Oferta rechazada');
+          await cargarTodo();
+        } catch (ex) {
+          toast(ex.message, 'err');
+          btn.disabled = false;
+        }
+      };
+    };
+  });
 }
 
 /* ================================================================ 3. RANKING DE PRONOSTICADORES */
@@ -1533,7 +2271,9 @@ async function renderView() {
   renderTopAndNav();
   renderSidebarLeft();
   if (state.route === 'partidos' || state.route === 'envivo') renderPartidos();
-  else if (state.route === 'tabla') renderTabla();
+  else if (state.route === 'tabla') await renderTabla();
+  else if (state.route === 'mercado') await renderMercado();
+  else if (state.route === 'ofertas') await renderOfertas();
   else if (state.route === 'ranking') renderRanking();
   else if (state.route === 'tickets') await renderTickets();
   else if (state.route === 'admin') await renderAdmin();

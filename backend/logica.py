@@ -81,12 +81,15 @@ def calcular_tabla(conn: sqlite3.Connection) -> list[dict]:
 def calcular_goleadores(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """
-        SELECT j.id AS jugador_id, j.nombre, j.posicion, e.id AS equipo_id,
-               e.nombre AS equipo, e.abreviatura, e.color, SUM(g.cantidad) AS goles
+        SELECT j.id AS jugador_id, j.nombre, j.posicion, j.equipo_id,
+               COALESCE(e.nombre, 'Agente libre') AS equipo,
+               COALESCE(e.abreviatura, 'LIB') AS abreviatura,
+               COALESCE(e.color, '#10b981') AS color,
+               SUM(g.cantidad) AS goles
         FROM goles_partido g
         JOIN partidos p ON p.id = g.partido_id AND p.estado = 'Finalizado'
         JOIN jugadores j ON j.id = g.jugador_id
-        JOIN equipos e ON e.id = j.equipo_id
+        LEFT JOIN equipos e ON e.id = j.equipo_id
         WHERE g.cantidad > 0
         GROUP BY j.id
         ORDER BY goles DESC, j.nombre ASC
@@ -142,7 +145,13 @@ def calcular_ranking(conn: sqlite3.Connection, current_user_id: int | None = Non
 def obtener_partidos_enriquecidos(conn: sqlite3.Connection) -> list[dict]:
     equipos = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM equipos")}
     jugs_por_eq: dict[int, list[dict]] = defaultdict(list)
-    for j in conn.execute("SELECT * FROM jugadores ORDER BY CASE posicion WHEN 'Delantero' THEN 1 WHEN 'Mediocampista' THEN 2 WHEN 'Defensa' THEN 3 ELSE 4 END, nombre"):
+    for j in conn.execute(
+        """SELECT * FROM jugadores
+           WHERE equipo_id IS NOT NULL
+           ORDER BY es_capitan DESC,
+                    CASE posicion WHEN 'Delantero' THEN 1 WHEN 'Mediocampista' THEN 2 WHEN 'Defensa' THEN 3 ELSE 4 END,
+                    nombre"""
+    ):
         jugs_por_eq[j["equipo_id"]].append(dict(j))
 
     goles_por_part: dict[int, list[dict]] = defaultdict(list)
@@ -159,14 +168,43 @@ def obtener_partidos_enriquecidos(conn: sqlite3.Connection) -> list[dict]:
         a = equipos.get(p["visitante_id"])
         if not h or not a:
             continue
+
+        # Si el partido ya inició o finalizó y tiene foto congelada de plantillas, usar esa foto inmutable
+        snap_h = None
+        snap_a = None
+        if p["estado"] in ("En vivo", "Finalizado"):
+            if "plantilla_local_json" in p.keys() and p["plantilla_local_json"]:
+                try:
+                    snap_h = json.loads(p["plantilla_local_json"])
+                except Exception:
+                    snap_h = None
+            if "plantilla_visitante_json" in p.keys() and p["plantilla_visitante_json"]:
+                try:
+                    snap_a = json.loads(p["plantilla_visitante_json"])
+                except Exception:
+                    snap_a = None
+
+        jugs_h = snap_h if snap_h is not None else jugs_por_eq[h["id"]]
+        jugs_a = snap_a if snap_a is not None else jugs_por_eq[a["id"]]
+
         try:
             cuotas = json.loads(p["cuotas_json"] or "{}")
         except Exception:
             cuotas = {}
-        base_pareja = motor_cuotas.calcular_cuotas_desde_lambdas(1.35, 1.35, jugs_por_eq[h["id"]], jugs_por_eq[a["id"]])
+        base_pareja = motor_cuotas.calcular_cuotas_desde_lambdas(1.35, 1.35, jugs_h, jugs_a)
         for mk, mval in base_pareja.items():
             if mk not in cuotas:
                 cuotas[mk] = mval
+
+        # En partidos Abiertos, el mercado Anotador refleja estrictamente las plantillas vigentes (sin agentes libres)
+        if p["estado"] == "Abierto":
+            anot_prev = cuotas.get("anotador") or {}
+            anot_vig = {}
+            for j in jugs_h + jugs_a:
+                jid_s = str(j["id"])
+                anot_vig[jid_s] = anot_prev.get(jid_s) or base_pareja["anotador"].get(jid_s) or round(float(j.get("cuota_base") or 3.0), 2)
+            cuotas["anotador"] = anot_vig
+
         out.append({
             "id": p["id"],
             "fase": p["fase"],
@@ -183,11 +221,12 @@ def obtener_partidos_enriquecidos(conn: sqlite3.Connection) -> list[dict]:
             "autogoles_visitante": int(p["autogoles_visitante"] or 0) if "autogoles_visitante" in p.keys() else 0,
             "primer_gol": p["primer_gol"] if "primer_gol" in p.keys() else None,
             "cuotas_manuales": bool(p["cuotas_manuales"]) if "cuotas_manuales" in p.keys() else False,
+            "plantilla_congelada": snap_h is not None and snap_a is not None,
             "liquidado": bool(p["liquidado"]),
             "local": h,
             "visitante": a,
-            "jugadores_local": jugs_por_eq[h["id"]],
-            "jugadores_visitante": jugs_por_eq[a["id"]],
+            "jugadores_local": jugs_h,
+            "jugadores_visitante": jugs_a,
             "goleadores": goles_por_part[p["id"]],
             "cuotas": cuotas,
         })
@@ -432,13 +471,24 @@ def liquidar_partido_atomico(
     nom_local = eq_local["nombre"] if eq_local else "Local"
     nom_vis = eq_vis["nombre"] if eq_vis else "Visitante"
 
-    jug_eq_map = {
-        r["id"]: r["equipo_id"]
-        for r in conn.execute(
-            "SELECT id, equipo_id FROM jugadores WHERE equipo_id IN (?, ?)",
-            (p["local_id"], p["visitante_id"]),
-        )
-    }
+    # Usar la foto congelada de plantillas del partido si existe; si no, congelarla ahora con las plantillas vigentes
+    snap_h_raw = p["plantilla_local_json"] if "plantilla_local_json" in p.keys() else None
+    snap_a_raw = p["plantilla_visitante_json"] if "plantilla_visitante_json" in p.keys() else None
+    if snap_h_raw and snap_a_raw:
+        snap_h = json.loads(snap_h_raw)
+        snap_a = json.loads(snap_a_raw)
+    else:
+        cols_j = "id, equipo_id, nombre, posicion, dorsal, cuota_base, es_capitan"
+        snap_h = [dict(r) for r in conn.execute(f"SELECT {cols_j} FROM jugadores WHERE equipo_id=? ORDER BY es_capitan DESC, nombre", (p["local_id"],))]
+        snap_a = [dict(r) for r in conn.execute(f"SELECT {cols_j} FROM jugadores WHERE equipo_id=? ORDER BY es_capitan DESC, nombre", (p["visitante_id"],))]
+        snap_h_raw = json.dumps(snap_h)
+        snap_a_raw = json.dumps(snap_a)
+
+    jug_eq_map: dict[int, int] = {}
+    for j in snap_h:
+        jug_eq_map[int(j["id"])] = p["local_id"]
+    for j in snap_a:
+        jug_eq_map[int(j["id"])] = p["visitante_id"]
 
     suma_local = 0
     suma_vis = 0
@@ -478,9 +528,10 @@ def liquidar_partido_atomico(
         """UPDATE partidos
            SET estado='Finalizado', minuto='FIN',
                goles_1t_local=?, goles_1t_visitante=?, goles_local=?, goles_visitante=?,
-               autogoles_local=?, autogoles_visitante=?, primer_gol=?, liquidado=1
+               autogoles_local=?, autogoles_visitante=?, primer_gol=?,
+               plantilla_local_json=?, plantilla_visitante_json=?, liquidado=1
            WHERE id=?""",
-        (g1h, g1a, gfh, gfa, int(autogoles_local), int(autogoles_visitante), pg_eff, partido_id),
+        (g1h, g1a, gfh, gfa, int(autogoles_local), int(autogoles_visitante), pg_eff, snap_h_raw, snap_a_raw, partido_id),
     )
     conn.execute("DELETE FROM goles_partido WHERE partido_id=?", (partido_id,))
     goleadores_ids: set[int] = set()
@@ -552,7 +603,7 @@ def recalcular_cuotas_abiertos(conn: sqlite3.Connection, forzar_manuales: bool =
     goles_jug_map = obtener_goles_por_jugador(conn)
 
     jugs_por_eq: dict[int, list[dict]] = defaultdict(list)
-    for j in conn.execute("SELECT * FROM jugadores ORDER BY id"):
+    for j in conn.execute("SELECT * FROM jugadores WHERE equipo_id IS NOT NULL ORDER BY id"):
         jugs_por_eq[j["equipo_id"]].append(dict(j))
 
     filtro_manual = "" if forzar_manuales else " AND COALESCE(cuotas_manuales, 0) = 0"
