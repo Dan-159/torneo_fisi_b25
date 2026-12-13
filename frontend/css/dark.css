@@ -1,0 +1,84 @@
+/* Torneo FISI: modo oscuro y apartado de configuración. Se carga después de styles.css */
+
+.cfg-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.cfg-opt {
+  min-height: 64px; border-radius: 8px; border: 1px solid var(--border-dark);
+  background: var(--card-2); font-weight: 700; font-size: 12.5px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+}
+.cfg-opt[aria-pressed="true"] { border-color: var(--orange); color: var(--orange); background: var(--orange-soft); }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12161e;
+  --card: #1b212c;
+  --card-2: #232a37;
+  --card-hover: #2c3443;
+  --border: #2d3543;
+  --border-dark: #3d4758;
+  --text: #e8ebf0;
+  --muted: #9aa4b4;
+  --orange-soft: #3a2316;
+  --dark-pill: #4a5468;
+  --green-zone: rgba(0, 168, 91, .16);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, .35);
+  --shadow-md: 0 6px 24px rgba(0, 0, 0, .5);
+}
+
+/* Superficies que en styles.css tienen blanco fijo */
+[data-theme="dark"] :is(.input, .select, .modal-box, .nav-mobile, .bt-slip-dock, .sheet-panel,
+  .bt-mkt-hdr, .bt-more-pill, .roster-hdr, .notif-row, .bt-stake-box) {
+  background: var(--card); color: var(--text);
+}
+[data-theme="dark"] :is(.modal-head, .modal-foot, .tbl th, .player-row, .bt-slip-foot,
+  .bt-bb-group, .bt-stat-banner) {
+  background: var(--card-2);
+}
+[data-theme="dark"] :is(.bt-match-row:hover, .bt-mkt-hdr:hover, .roster-hdr:hover, .player-row:hover) {
+  background: var(--card-hover);
+}
+[data-theme="dark"] .bt-more-pill { color: var(--muted); }
+[data-theme="dark"] .bt-more-pill:is(:hover, .active) { color: var(--orange); background: var(--orange-soft); }
+[data-theme="dark"] .notif-row.unread { background: var(--orange-soft); border-color: #7c4320; }
+[data-theme="dark"] .bt-seg-btn.active { background: var(--card-hover); }
+
+/* Textos grises fijos */
+[data-theme="dark"] :is(.bt-side-link:not(.active), .chip:not(.active), .bt-mkt-tab:not(.active), .bt-stat-banner) {
+  color: var(--text);
+}
+
+/* Botones de cuota */
+[data-theme="dark"] :is(.odd-btn, .scorer-btn):not(.selected) {
+  background: var(--card-2); border-color: var(--border); color: var(--text);
+}
+[data-theme="dark"] :is(.odd-btn, .scorer-btn):not(.selected):hover:not(:disabled) {
+  background: var(--card-hover); border-color: var(--border-dark);
+}
+[data-theme="dark"] .odd-btn:not(.selected) .odd-lbl { color: var(--muted); }
+[data-theme="dark"] :is(.odd-btn, .scorer-btn):not(.selected) .odd-val { color: var(--text); }
+[data-theme="dark"] .bt-q-chip { background: var(--card-hover); color: var(--text); }
+[data-theme="dark"] .bt-bet-cta:disabled { background: var(--card-hover); color: var(--muted); }
+[data-theme="dark"] .r-E { background: var(--border-dark); color: var(--text); }
+
+/* Insignias, avisos y estados */
+[data-theme="dark"] :is(.b-fin, .alert.ok, .pill-free, .offer-st.Aceptada) {
+  background: #10291f; border-color: #1f6b4c; color: #5fd9a5;
+}
+[data-theme="dark"] :is(.b-void, .btn-red, .alert.err, .offer-st.Rechazada) {
+  background: #321a1d; border-color: #7f2f36; color: #ff9ca3;
+}
+[data-theme="dark"] :is(.b-gold, .alert.gold, .pill-warn, .pod-card.first) {
+  background: #2f2612; border-color: #8a6a1d; color: #f5c869;
+}
+[data-theme="dark"] .pill-cap { color: #ffa270; }
+[data-theme="dark"] :is(.offer-st.Pendiente, .offer-st.Cancelada, .offer-st.Expirada, .offer-st.Anulada) {
+  background: var(--card-2); border-color: var(--border-dark); color: var(--muted);
+}
+
+/* Colores escritos en línea dentro de views.js y admin.js */
+[data-theme="dark"] :is([style*="background:#fafbfc"], [style*="background:#f8f9fb"],
+  [style*="background:#f9fafb"], [style*="background:#fff"]) {
+  background: var(--card-2) !important;
+}
+[data-theme="dark"] [style*="background:#fef2f2"] { background: #321a1d !important; border-color: #7f2f36 !important; }
+[data-theme="dark"] [style*="color:#b91c1c"] { color: #ff9ca3 !important; }

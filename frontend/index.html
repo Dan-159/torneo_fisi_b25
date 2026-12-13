@@ -6,16 +6,20 @@
   <meta name="theme-color" content="#F04E00" />
   <title>Torneo FISI · Apuestas Deportivas y Predicciones</title>
   <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="/css/dark.css" />
   <script>
     try {
-      var t = localStorage.getItem('torneo_theme') ||
-        (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      var t = localStorage.getItem('torneo_theme');
+      if (t !== 'light' && t !== 'dark') {
+        t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
       document.documentElement.setAttribute('data-theme', t);
     } catch (e) {}
   </script>
   <script src="/js/core.js" defer></script>
   <script src="/js/admin.js" defer></script>
   <script src="/js/views.js" defer></script>
+  <script src="/js/settings.js" defer></script>
 </head>
 <body>
   <!-- Barra superior naranja estilo Betano Web -->
@@ -27,7 +31,7 @@
 
       <nav id="nav-desktop" class="nav-desktop" aria-label="Navegación principal"></nav>
 
-      <button type="button" id="btn-theme" class="bt-top-icon-btn" aria-label="Cambiar tema"></button>
+      <button type="button" id="btn-config" class="bt-top-icon-btn" aria-label="Configuración" title="Configuración"></button>
       <div id="top-user" class="top-user"></div>
     </div>
   </header>
