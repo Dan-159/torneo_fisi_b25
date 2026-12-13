@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F04E00" />
+  <title>Torneo UNMSM · Apuestas Deportivas y Predicciones</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <script src="/js/core.js" defer></script>
+  <script src="/js/admin.js" defer></script>
+  <script src="/js/views.js" defer></script>
+</head>
+<body>
+  <!-- Barra superior naranja estilo Betano Web -->
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="brand-wrap" id="brand-home" role="button" tabindex="0" aria-label="Ir al inicio">
+        <span class="brand-logo">Torneo<span class="brand-logo-sub">UNMSM</span></span>
+      </div>
+
+      <nav id="nav-desktop" class="nav-desktop" aria-label="Navegación principal"></nav>
+
+      <div id="top-user" class="top-user"></div>
+    </div>
+  </header>
+
+  <!-- Layout de 3 columnas estilo Betano Web (Izquierda 228px | Centro fluido | Derecha 320px) -->
+  <div class="bt-shell">
+    <aside id="sidebar-left" class="bt-left" aria-label="Menú de competencias y equipos"></aside>
+    <main id="view" class="bt-center" aria-live="polite"></main>
+    <aside id="sidebar-right" class="bt-right" aria-label="Mis apuestas y estadísticas"></aside>
+  </div>
+
+  <!-- Cupón de apuestas flotante deslizable abajo a la derecha (escritorio, idéntico a Betano) -->
+  <div id="betslip-dock" class="bt-slip-dock hidden" aria-label="Cupón de apuestas"></div>
+
+  <!-- Barra flotante naranja del cupón (solo móvil, encima de la barra inferior) -->
+  <button type="button" id="betslip-bar" class="betslip-bar hidden" aria-label="Abrir cupón de apuestas"></button>
+
+  <!-- Hoja deslizable del cupón (móvil) -->
+  <div id="sheet-overlay" class="sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="Cupón de apuestas">
+    <div id="sheet-panel" class="sheet-panel"></div>
+  </div>
+
+  <!-- Barra de navegación inferior fija (móvil) -->
+  <nav id="nav-mobile" class="nav-mobile" aria-label="Navegación móvil"></nav>
+
+  <!-- Modales (Login / Registro OTP / Editores Admin) y Toasts -->
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+</body>
+</html>

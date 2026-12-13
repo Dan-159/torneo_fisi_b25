@@ -1,0 +1,27 @@
+# Base de datos SQLite y respaldos locales
+database/
+backups/
+*.db
+*.db-wal
+*.db-shm
+
+# Videos y referencias pesadas locales
+referencias/
+
+# Entornos y secretos
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
