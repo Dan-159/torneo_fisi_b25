@@ -302,6 +302,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE partidos ADD COLUMN plantilla_local_json TEXT")
         if "plantilla_visitante_json" not in cols_p:
             conn.execute("ALTER TABLE partidos ADD COLUMN plantilla_visitante_json TEXT")
+        if "mercados_suspendidos" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN mercados_suspendidos TEXT NOT NULL DEFAULT '[]'")
 
         if not conn.execute("SELECT 1 FROM torneo_config WHERE id=1").fetchone():
             conn.execute(

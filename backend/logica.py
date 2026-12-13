@@ -205,6 +205,11 @@ def obtener_partidos_enriquecidos(conn: sqlite3.Connection) -> list[dict]:
                 anot_vig[jid_s] = anot_prev.get(jid_s) or base_pareja["anotador"].get(jid_s) or round(float(j.get("cuota_base") or 3.0), 2)
             cuotas["anotador"] = anot_vig
 
+        try:
+            susp = json.loads(p["mercados_suspendidos"] or "[]") if "mercados_suspendidos" in p.keys() else []
+        except Exception:
+            susp = []
+
         out.append({
             "id": p["id"],
             "fase": p["fase"],
@@ -223,6 +228,7 @@ def obtener_partidos_enriquecidos(conn: sqlite3.Connection) -> list[dict]:
             "cuotas_manuales": bool(p["cuotas_manuales"]) if "cuotas_manuales" in p.keys() else False,
             "plantilla_congelada": snap_h is not None and snap_a is not None,
             "liquidado": bool(p["liquidado"]),
+            "mercados_suspendidos": susp,
             "local": h,
             "visitante": a,
             "jugadores_local": jugs_h,
@@ -318,6 +324,8 @@ def crear_tickets_atomico(conn: sqlite3.Connection, user_id: int, tipo: str, sel
             raise HTTPException(409, f"El partido {p['local']['nombre']} vs {p['visitante']['nombre']} ya no está abierto ({p['estado']}).")
         m, el = s["mercado"], str(s["eleccion"])
         cuota = (p["cuotas"].get(m) or {}).get(el)
+        if m in p["mercados_suspendidos"]:
+            raise HTTPException(409, "Ese mercado fue suspendido por el administrador para este partido.")
         if cuota is None or float(cuota) < motor_cuotas.MIN_CUOTA:
             raise HTTPException(400, f"Cuota no disponible para {m} / {el}.")
         validadas.append({

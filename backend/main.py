@@ -88,11 +88,17 @@ class PartidoIn(BaseModel):
 
 
 class PartidoEditIn(BaseModel):
-    fase: str | None = None
+    fase: str | None = Field(None, max_length=40)
     jornada: int | None = Field(None, ge=1, le=50)
-    fecha_hora: str | None = None
-    cancha: str | None = None
+    fecha_hora: str | None = Field(None, min_length=10, max_length=32)
+    cancha: str | None = Field(None, max_length=80)
+    local_id: int | None = None
+    visitante_id: int | None = None
     cuotas: dict | None = None
+    mercados_suspendidos: list[str] | None = None
+
+
+MERCADOS_VALIDOS = set(motor_cuotas.MERCADOS_OPCION_UNICA) | set(motor_cuotas.MERCADOS_RANGO_GOLES) | {"anotador"}
 
 
 class GenerarFixtureIn(BaseModel):
@@ -544,27 +550,58 @@ def admin_editar_partido(pid: int, data: PartidoEditIn, _: dict = Depends(auth.r
         p = conn.execute("SELECT * FROM partidos WHERE id=?", (pid,)).fetchone()
         if not p:
             raise HTTPException(404, "Partido no encontrado.")
+
+        if data.fecha_hora is not None:
+            try:
+                dt.datetime.fromisoformat(data.fecha_hora.strip())
+            except ValueError:
+                raise HTTPException(400, "Fecha y hora inválidas.")
+
+        local_id = data.local_id if data.local_id is not None else p["local_id"]
+        vis_id = data.visitante_id if data.visitante_id is not None else p["visitante_id"]
         cuotas_str = p["cuotas_json"]
-        manual_flag = int(p["cuotas_manuales"]) if "cuotas_manuales" in p.keys() else 0
+        manual_flag = int(p["cuotas_manuales"] or 0)
+
+        if (local_id, vis_id) != (p["local_id"], p["visitante_id"]):
+            if local_id == vis_id:
+                raise HTTPException(400, "Local y visitante deben ser equipos distintos.")
+            for eid in (local_id, vis_id):
+                if not conn.execute("SELECT 1 FROM equipos WHERE id=?", (eid,)).fetchone():
+                    raise HTTPException(404, "Equipo no encontrado.")
+            if p["estado"] != "Abierto" or p["liquidado"]:
+                raise HTTPException(409, "Solo se pueden cambiar los equipos de partidos Abiertos.")
+            if conn.execute("SELECT 1 FROM ticket_piernas WHERE partido_id=? LIMIT 1", (pid,)).fetchone():
+                raise HTTPException(409, "El partido ya tiene apuestas. Usa 'Anular partido' y crea uno nuevo.")
+            cfg = conn.execute("SELECT margen_casa FROM torneo_config WHERE id=1").fetchone()
+            jh = [dict(r) for r in conn.execute("SELECT * FROM jugadores WHERE equipo_id=?", (local_id,))]
+            ja = [dict(r) for r in conn.execute("SELECT * FROM jugadores WHERE equipo_id=?", (vis_id,))]
+            cuotas_str = json.dumps(motor_cuotas.auto_calcular_desde_tabla(
+                {x["equipo_id"]: x for x in logica.calcular_tabla(conn)}, local_id, vis_id, jh, ja,
+                float(cfg["margen_casa"]), goles_por_jugador=logica.obtener_goles_por_jugador(conn),
+            ))
+            manual_flag = 0
+
         if data.cuotas is not None:
-            # Validar mínimo 1.05 en todas las cuotas
-            limpias = {}
-            for mk, mapa in data.cuotas.items():
-                limpias[mk] = {k: round(max(motor_cuotas.MIN_CUOTA, float(v)), 2) for k, v in mapa.items()}
-            cuotas_str = json.dumps(limpias)
-            if cuotas_str != p["cuotas_json"]:
+            limpias = {mk: {k: round(max(motor_cuotas.MIN_CUOTA, float(v)), 2) for k, v in mapa.items()}
+                       for mk, mapa in data.cuotas.items()}
+            nuevo = json.dumps(limpias)
+            if nuevo != cuotas_str:
                 manual_flag = 1
+            cuotas_str = nuevo
+
+        susp_str = p["mercados_suspendidos"] or "[]"
+        if data.mercados_suspendidos is not None:
+            susp_str = json.dumps(sorted({m for m in data.mercados_suspendidos if m in MERCADOS_VALIDOS}))
+
         conn.execute(
-            "UPDATE partidos SET fase=?, jornada=?, fecha_hora=?, cancha=?, cuotas_json=?, cuotas_manuales=? WHERE id=?",
-            (
-                (data.fase or p["fase"]).strip(),
-                data.jornada if data.jornada is not None else p["jornada"],
-                (data.fecha_hora or p["fecha_hora"]).strip(),
-                (data.cancha or p["cancha"]).strip(),
-                cuotas_str,
-                manual_flag,
-                pid,
-            ),
+            """UPDATE partidos SET fase=?, jornada=?, local_id=?, visitante_id=?, fecha_hora=?, cancha=?,
+                      cuotas_json=?, cuotas_manuales=?, mercados_suspendidos=? WHERE id=?""",
+            ((data.fase or p["fase"]).strip(),
+             data.jornada if data.jornada is not None else p["jornada"],
+             local_id, vis_id,
+             (data.fecha_hora or p["fecha_hora"]).strip(),
+             (data.cancha or p["cancha"]).strip(),
+             cuotas_str, manual_flag, susp_str, pid),
         )
     return {"ok": True}
 

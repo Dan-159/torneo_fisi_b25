@@ -42,6 +42,8 @@ const SVG_PATHS = {
   bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   swap: '<path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/>',
   undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 };
 
 function svgIcon(name, cls = 'ic') {
@@ -127,6 +129,27 @@ function toast(msg, tipo = 'ok') {
   el.textContent = msg;
   $('#toast-root').appendChild(el);
   setTimeout(() => el.remove(), 3200);
+}
+
+/* ================================================================ Modo oscuro */
+function aplicarTema(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  try { localStorage.setItem('torneo_theme', t); } catch (e) {}
+  const b = $('#btn-theme');
+  if (b) {
+    b.innerHTML = svgIcon(t === 'dark' ? 'sun' : 'moon', 'ic-sm');
+    b.title = t === 'dark' ? 'Modo claro' : 'Modo oscuro';
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = t === 'dark' ? '#171d26' : '#F04E00';
+}
+
+function initTema() {
+  aplicarTema(document.documentElement.getAttribute('data-theme') || 'light');
+  const b = $('#btn-theme');
+  if (b) {
+    b.onclick = () => aplicarTema(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  }
 }
 
 function openModal({ title, body, footer = '' }) {
