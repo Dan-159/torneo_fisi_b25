@@ -82,3 +82,9 @@
 }
 [data-theme="dark"] [style*="background:#fef2f2"] { background: #321a1d !important; border-color: #7f2f36 !important; }
 [data-theme="dark"] [style*="color:#b91c1c"] { color: #ff9ca3 !important; }
+[data-theme="dark"] :is(.ko-team, .ko-podium-slot) { background: var(--card-2); border-color: var(--border); }
+[data-theme="dark"] .ko-team.is-win { background: #10291f; border-color: #1f6b4c; color: #5fd9a5; }
+[data-theme="dark"] .ko-podium-slot.p1 { background: #2f2612; border-color: #8a6a1d; }
+[data-theme="dark"] :is(.ko-pill-hdr, .ko-time-pill) { background: #162a3d; color: #7dd3fc; border-color: #1e496b; }
+[data-theme="dark"] .ko-pill-hdr.is-main { background: #0284c7; color: #ffffff; border-color: #0284c7; }
+[data-theme="dark"] .ko-card.is-final .ko-head { background: #162a3d; color: #7dd3fc; }

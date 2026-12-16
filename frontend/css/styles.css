@@ -929,3 +929,98 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start;
 }
 .notif-row.unread { background: var(--orange-soft); border-color: #fdba74; }
+
+/* ================================================================ INSIGNIA VERDE TICKETS ABIERTOS Y DIAGRAMA ELIMINATORIA */
+.nav-ic-wrap {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-open-badge {
+  position: absolute; top: -6px; right: -10px;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: #16a34a; color: #ffffff;
+  font-size: 10.5px; font-weight: 800; line-height: 1;
+  display: inline-grid; place-items: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+}
+.nav-d-open-badge {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: #16a34a; color: #ffffff;
+  font-size: 10.5px; font-weight: 800; line-height: 1;
+  display: inline-grid; place-items: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+}
+
+.ko-sym-wrap {
+  display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start;
+}
+@media (min-width: 820px) {
+  .ko-sym-wrap {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 24px; align-items: start; padding: 8px 0;
+  }
+  .ko-sym-left, .ko-sym-right { padding-top: 26px; }
+  .ko-arm-wrap { position: relative; }
+  .ko-arm-left::after {
+    content: ''; position: absolute; top: 50%; right: -24px; width: 24px; height: 2px;
+    background: var(--border-dark);
+  }
+  .ko-arm-right::before {
+    content: ''; position: absolute; top: 50%; left: -24px; width: 24px; height: 2px;
+    background: var(--border-dark);
+  }
+}
+.ko-sym-col { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.ko-sym-mid { gap: 18px; }
+.ko-sym-block { display: flex; flex-direction: column; gap: 10px; }
+.ko-pill-hdr {
+  align-self: center; padding: 5px 16px; border-radius: 99px;
+  font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase;
+  background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;
+}
+.ko-pill-hdr.is-main {
+  background: #0284c7; color: #ffffff; border-color: #0284c7;
+}
+.ko-time-pill {
+  padding: 2px 8px; border-radius: 99px;
+  background: #e0f2fe; color: #0369a1; font-size: 11px; font-weight: 800;
+}
+.ko-card {
+  background: var(--card); border: 1.5px solid var(--border-dark);
+  border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-sm);
+}
+.ko-card.is-final { border: 2px solid #0284c7; box-shadow: var(--shadow-md); }
+.ko-head {
+  padding: 7px 11px; background: var(--card-2); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; font-weight: 800; color: var(--muted);
+}
+.ko-card.is-final .ko-head { background: #f0f9ff; color: #0369a1; }
+.ko-teams { padding: 8px 11px; display: flex; flex-direction: column; gap: 6px; }
+.ko-team {
+  min-height: 36px; padding: 5px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: #fafbfc;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.ko-team.is-win {
+  border-color: var(--green); background: #ecfdf5; font-weight: 800;
+}
+.ko-team-l { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+.ko-team-name { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ko-team.is-tbd .ko-team-name { color: var(--muted); font-weight: 600; font-style: italic; }
+.ko-score { font-size: 14px; font-weight: 800; min-width: 20px; text-align: right; }
+.ko-foot {
+  padding: 7px 11px; border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11px; color: var(--muted);
+}
+.ko-podium-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+@media (min-width: 768px) {
+  .ko-podium-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.ko-podium-slot {
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; background: #fafbfc;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.ko-podium-slot.p1 { border-color: #f59e0b; background: #fffbeb; }

@@ -3,10 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#F04E00" />
-  <title>Torneo FISI · Apuestas Deportivas y Predicciones</title>
+  <meta name="theme-color" content="#00193F" />
+  <title>Kchorros FC · TransferKchorros &amp; BetKchorros</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="/css/styles.css" />
   <link rel="stylesheet" href="/css/dark.css" />
+  <link rel="stylesheet" href="/css/kchorros.css" />
   <script>
     try {
       var t = localStorage.getItem('torneo_theme');
@@ -18,38 +22,42 @@
   </script>
   <script src="/js/core.js" defer></script>
   <script src="/js/admin.js" defer></script>
+  <script src="/js/transfer.js" defer></script>
   <script src="/js/views.js" defer></script>
   <script src="/js/settings.js" defer></script>
 </head>
 <body>
-  <!-- Barra superior naranja estilo Betano Web -->
-  <header class="topbar">
-    <div class="topbar-in">
-      <div class="brand-wrap" id="brand-home" role="button" tabindex="0" aria-label="Ir al inicio">
-        <span class="brand-logo">Torneo<span class="brand-logo-sub">FISI</span></span>
+  <!-- Cabecera principal unificada estilo Transfermarkt (#00193F) -->
+  <header class="topbar kfc-topbar">
+    <div class="topbar-in kfc-topbar-in">
+      <div class="brand-wrap kfc-brand" id="brand-home" role="button" tabindex="0" aria-label="Ir al portal Kchorros FC">
+        <span class="kfc-crest" aria-hidden="true">KFC</span>
+        <span class="brand-logo kfc-wordmark" id="brand-wordmark">KCHORROS<span class="kfc-wordmark-sub">FC</span></span>
       </div>
 
-      <nav id="nav-desktop" class="nav-desktop" aria-label="Navegación principal"></nav>
+      <div id="portal-switcher" class="kfc-switcher" role="tablist" aria-label="Cambiar de portal"></div>
 
-      <button type="button" id="btn-config" class="bt-top-icon-btn" aria-label="Configuración" title="Configuración"></button>
-      <div id="top-user" class="top-user"></div>
+      <div class="kfc-top-tools">
+        <div id="torneo-select-wrap" class="kfc-torneo-wrap"></div>
+        <button type="button" id="btn-config" class="bt-top-icon-btn kfc-icon-btn" aria-label="Configuración" title="Configuración"></button>
+        <div id="top-user" class="top-user"></div>
+      </div>
     </div>
   </header>
 
-  <!-- Layout de 3 columnas estilo Betano Web (Izquierda 228px | Centro fluido | Derecha 320px) -->
-  <div class="bt-shell">
-    <aside id="sidebar-left" class="bt-left" aria-label="Menú de competencias y equipos"></aside>
+  <!-- Subbarra de navegación del portal activo (TransferKchorros o BetKchorros) -->
+  <nav id="nav-desktop" class="kfc-subnav" aria-label="Navegación del portal"></nav>
+
+  <!-- Layout principal adaptable (Hub / TransferKchorros 2 columnas / BetKchorros 3 columnas) -->
+  <div id="app-shell" class="bt-shell">
+    <aside id="sidebar-left" class="bt-left" aria-label="Menú lateral"></aside>
     <main id="view" class="bt-center" aria-live="polite"></main>
-    <aside id="sidebar-right" class="bt-right" aria-label="Mis apuestas y estadísticas"></aside>
+    <aside id="sidebar-right" class="bt-right" aria-label="Panel derecho"></aside>
   </div>
 
-  <!-- Cupón de apuestas flotante deslizable abajo a la derecha (escritorio, idéntico a Betano) -->
+  <!-- Cupón de apuestas flotante (solo BetKchorros) -->
   <div id="betslip-dock" class="bt-slip-dock hidden" aria-label="Cupón de apuestas"></div>
-
-  <!-- Barra flotante naranja del cupón (solo móvil, encima de la barra inferior) -->
   <button type="button" id="betslip-bar" class="betslip-bar hidden" aria-label="Abrir cupón de apuestas"></button>
-
-  <!-- Hoja deslizable del cupón (móvil) -->
   <div id="sheet-overlay" class="sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="Cupón de apuestas">
     <div id="sheet-panel" class="sheet-panel"></div>
   </div>
@@ -57,7 +65,7 @@
   <!-- Barra de navegación inferior fija (móvil) -->
   <nav id="nav-mobile" class="nav-mobile" aria-label="Navegación móvil"></nav>
 
-  <!-- Modales (Login / Registro OTP / Editores Admin) y Toasts -->
+  <!-- Modales y Toasts -->
   <div id="modal-root"></div>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
 </body>

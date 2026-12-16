@@ -45,11 +45,38 @@ async function renderAdmin() {
 /* ==================== 1. TORNEO Y BONOS ==================== */
 function htmlAdminTorneo() {
   const t = state.adminData.torneo;
+  const torneos = state.adminData.torneos || [];
   const users = state.adminData.usuarios || [];
   const bonos = state.adminData.bonos || [];
   const enCero = users.filter((u) => Number(u.saldo) <= 0.01).length;
 
   return `
+    <div class="card stack">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0;font-size:15px">Torneos de Kchorros FC (${torneos.length})</h2>
+          <p class="screen-sub" style="margin:2px 0 0">Crea nuevas ediciones manteniendo intacto el historial y las tablas de torneos pasados.</p>
+        </div>
+      </div>
+      <div class="stack" style="gap:6px">
+        ${torneos.map((tr) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;flex-wrap:wrap">
+            <div>
+              <strong>${esc(tr.nombre)}</strong>
+              <div style="font-size:12px;color:var(--muted)">Temporada ${esc(tr.temporada)} · ${esc(tr.estado)} · ${tr.partidos_finalizados}/${tr.total_partidos} partidos finalizados</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center">
+              ${tr.es_actual ? '<span class="badge b-fin">Por defecto</span>' : `<button type="button" class="btn btn-sm btn-card" data-set-torneo-act="${tr.id}">Poner activo</button>`}
+            </div>
+          </div>`).join('')}
+      </div>
+      <form id="f-new-torneo" class="grid-3" style="border-top:1px solid var(--border);padding-top:10px;align-items:end">
+        <div class="field"><label class="label" for="nt-nom">Nuevo torneo</label><input id="nt-nom" name="nombre" class="input" placeholder="Ej. 4to Torneo Intersecciones" required /></div>
+        <div class="field"><label class="label" for="nt-temp">Temporada</label><input id="nt-temp" name="temporada" class="input" value="2027" required /></div>
+        <button type="submit" class="btn btn-navy">Crear torneo</button>
+      </form>
+    </div>
+
     <form id="f-torneo" class="card stack">
       <h2 style="margin:0;font-size:15px">Configuración del torneo</h2>
       <div class="grid-2">
@@ -108,6 +135,12 @@ function htmlAdminTorneo() {
     </form>
 
     <div class="card stack">
+      <h2 style="margin:0;font-size:15px">Reembolsar tickets pendientes (sin borrar partidos ni usuarios)</h2>
+      <p class="screen-sub" style="margin:0">Útil si actualizaste cuotas o reglas antes de iniciar y quieres devolver el saldo de todos los tickets abiertos para que vuelvan a apostar.</p>
+      <button type="button" id="btn-refund-all-pend" class="btn btn-card">Reembolsar todos los tickets pendientes</button>
+    </div>
+
+    <div class="card stack">
       <h2 style="margin:0;font-size:15px;color:var(--red)">Zona de reinicio (antes de iniciar el torneo real)</h2>
       <p class="screen-sub" style="margin:0">Borra partidos, tickets y usuarios demo, manteniendo tus equipos/jugadores y tu cuenta Admin con saldo inicial.</p>
       <button type="button" id="btn-reset-prod" class="btn btn-red">Reiniciar torneo para producción</button>
@@ -156,6 +189,51 @@ function enlazarAdminTorneo() {
         },
       });
       toast(`Bono acreditado a ${r.beneficiados} usuario(s): ${r.destino}`);
+      state.adminData = await api('/admin/resumen');
+      await cargarTodo();
+    } catch (ex) { toast(ex.message, 'err'); }
+  };
+
+  const fNt = $('#f-new-torneo');
+  if (fNt) {
+    fNt.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const nt = await api('/admin/torneos', {
+          method: 'POST',
+          body: { nombre: fNt.nombre.value.trim(), temporada: fNt.temporada.value.trim(), estado: 'Activo', cupos_clasificacion: 4, es_actual: true },
+        });
+        state.torneoId = nt.id;
+        state.transferData = null;
+        toast(`Torneo creado: ${nt.nombre}`);
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  }
+  $$('[data-set-torneo-act]').forEach((b) => {
+    b.onclick = async () => {
+      const tr = (state.adminData.torneos || []).find((x) => x.id === Number(b.dataset.setTorneoAct));
+      if (!tr) return;
+      try {
+        await api(`/admin/torneos/${tr.id}`, {
+          method: 'PUT',
+          body: { nombre: tr.nombre, temporada: tr.temporada, estado: 'Activo', cupos_clasificacion: tr.cupos_clasificacion || 4, es_actual: true },
+        });
+        state.torneoId = tr.id;
+        state.transferData = null;
+        toast(`Torneo activo cambiado a ${tr.nombre}`);
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+
+  $('#btn-refund-all-pend').onclick = async () => {
+    if (!confirm('¿Reembolsar TODOS los tickets pendientes del torneo? Cada usuario recibirá de vuelta su saldo apostado y los partidos seguirán abiertos.')) return;
+    try {
+      const r = await api('/admin/tickets/reembolsar-pendientes', { method: 'POST' });
+      toast(`Reembolso completado · ${r.tickets_reembolsados} ticket(s) revertidos (${fmtMoney(r.monto_reembolsado)})`);
       state.adminData = await api('/admin/resumen');
       await cargarTodo();
     } catch (ex) { toast(ex.message, 'err'); }
@@ -216,12 +294,37 @@ function htmlAdminEquipos() {
                 <div style="display:flex;align-items:center;gap:6px">
                   <span class="num t-gold" style="font-size:12px">Base ${fmtOdd(j.cuota_base)}</span>
                   <button type="button" class="btn btn-sm btn-card" data-edit-jug="${j.id}" data-eid="${e.id}" aria-label="Editar jugador">${svgIcon('edit', 'ic-sm')}</button>
-                  <button type="button" class="btn btn-sm btn-red" data-del-jug="${j.id}" aria-label="Eliminar jugador">${svgIcon('trash', 'ic-sm')}</button>
+                  <button type="button" class="btn btn-sm btn-red" data-del-jug="${j.id}" data-jnom="${esc(j.nombre)}" aria-label="Eliminar jugador">${svgIcon('trash', 'ic-sm')}</button>
                 </div>
               </div>`).join('') || '<div style="font-size:12px;color:var(--muted)">Sin jugadores aún.</div>'}
           </div>
         </div>
-      </div>`).join('')}`;
+      </div>`).join('')}
+
+    ${(state.adminData.agentes_libres || []).length ? `
+      <div class="card stack">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="pill-free">Libre</span>
+            <strong>Agentes libres (${state.adminData.agentes_libres.length})</strong>
+          </div>
+          <button type="button" id="btn-add-free-eq" class="btn btn-sm btn-card">${svgIcon('plus', 'ic-sm')}<span>Agente libre</span></button>
+        </div>
+        <div class="stack" style="gap:6px">
+          ${state.adminData.agentes_libres.map((j) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:var(--bg);border-radius:8px;border:1px solid var(--border)">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                ${j.dorsal ? `<span class="player-dorsal num">#${j.dorsal}</span>` : ''}
+                <span class="fw-600">${esc(j.nombre)}</span>
+                <span class="badge b-open">${esc(j.posicion)}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <button type="button" class="btn btn-sm btn-card" data-edit-free="${j.id}" aria-label="Editar jugador">${svgIcon('edit', 'ic-sm')}</button>
+                <button type="button" class="btn btn-sm btn-red" data-del-jug="${j.id}" data-jnom="${esc(j.nombre)}" aria-label="Eliminar jugador">${svgIcon('trash', 'ic-sm')}</button>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>` : ''}`;
 }
 
 function enlazarAdminEquipos() {
@@ -245,12 +348,24 @@ function enlazarAdminEquipos() {
       if (j) abrirModalJugador(e.id, j);
     };
   });
+  const libres = state.adminData.agentes_libres || [];
+  if ($('#btn-add-free-eq')) $('#btn-add-free-eq').onclick = () => abrirModalJugador(null, null);
+  $$('[data-edit-free]').forEach((b) => {
+    b.onclick = () => {
+      const j = libres.find((x) => x.id === Number(b.dataset.editFree));
+      if (j) abrirModalJugador(null, j);
+    };
+  });
   $$('[data-del-jug]').forEach((b) => {
     b.onclick = async () => {
-      await api(`/admin/jugadores/${b.dataset.delJug}`, { method: 'DELETE' });
-      toast('Jugador eliminado');
-      state.adminData = await api('/admin/resumen');
-      await cargarTodo();
+      const nom = b.dataset.jnom || 'este jugador';
+      if (!confirm(`¿Eliminar permanentemente a ${nom}? Sus ofertas pendientes se anularán.`)) return;
+      try {
+        await api(`/admin/jugadores/${b.dataset.delJug}`, { method: 'DELETE' });
+        toast('Jugador eliminado');
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
     };
   });
 }
@@ -271,6 +386,10 @@ function abrirModalEquipo(eq) {
           <div class="field"><label class="label" for="e-abr">Abreviatura (2–4 letras)</label><input id="e-abr" name="abreviatura" maxlength="4" class="input" required value="${esc(eq?.abreviatura || '')}" placeholder="B24" /></div>
           <div class="field"><label class="label" for="e-col">Color del escudo</label><input id="e-col" name="color" type="color" class="input" style="padding:4px" value="${esc(eq?.color || '#ff5a00')}" /></div>
         </div>
+        <div class="grid-2">
+          <div class="field"><label class="label" for="e-tit">Títulos ganados</label><input id="e-tit" name="titulos" type="number" min="0" max="99" class="input num" value="${eq?.titulos ?? 0}" /></div>
+          <div class="field"><label class="label" for="e-lem">Lema del club (opcional)</label><input id="e-lem" name="lema" maxlength="120" class="input" value="${esc(eq?.lema || '')}" placeholder="Ej. Campeones Base 25" /></div>
+        </div>
       </form>`,
     footer: `<button type="button" class="btn btn-card" data-close>Cancelar</button><button type="button" id="btn-save-eq" class="btn btn-orange">Guardar</button>`,
   });
@@ -282,9 +401,10 @@ function abrirModalEquipo(eq) {
     try {
       await api(eq ? `/admin/equipos/${eq.id}` : '/admin/equipos', {
         method: eq ? 'PUT' : 'POST',
-        body: { nombre: f.nombre.value, abreviatura: f.abreviatura.value, color: f.color.value },
+        body: { nombre: f.nombre.value, abreviatura: f.abreviatura.value, color: f.color.value, titulos: Number(f.titulos.value) || 0, lema: f.lema.value.trim() },
       });
       m.close();
+      state.transferData = null;
       toast('Equipo guardado');
       state.adminData = await api('/admin/resumen');
       await cargarTodo();
@@ -293,9 +413,11 @@ function abrirModalEquipo(eq) {
 }
 
 function abrirModalJugador(equipoId, jug) {
-  const sugPos = { Delantero: 2.20, Mediocampista: 3.10, Defensa: 5.50, Arquero: 18.00 };
+  const sugPos = { Delantero: 2.40, Mediocampista: 3.50, Defensa: 6.50, Arquero: 22.00 };
   const eqs = state.adminData?.equipos || state.adminFichajesData?.equipos || [];
   const eqInit = jug ? jug.equipo_id : equipoId;
+  const posInit = ['Delantero', 'Mediocampista', 'Defensa', 'Arquero'].includes(jug?.posicion) ? jug.posicion : 'Mediocampista';
+  const nivInit = ['Normal', 'Goleador', 'Muy goleador'].includes(jug?.nivel_goleador) ? jug.nivel_goleador : 'Normal';
   const m = openModal({
     title: jug ? 'Editar jugador' : (equipoId === null ? 'Nuevo agente libre' : 'Nuevo jugador'),
     body: `
@@ -310,37 +432,63 @@ function abrirModalJugador(equipoId, jug) {
             </select>
           </div>
           <div class="field">
-            <label class="label" for="j-dor">Dorsal (opcional, 1–99)</label>
-            <input id="j-dor" name="dorsal" type="number" min="1" max="99" class="input num" value="${jug?.dorsal ?? ''}" placeholder="Ej. 10" />
+            <label class="label" for="j-pos">Posición (visible)</label>
+            <select id="j-pos" name="posicion" class="select">
+              ${['Delantero', 'Mediocampista', 'Defensa', 'Arquero'].map((p) => `<option ${posInit === p ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
           </div>
         </div>
         <div class="grid-2">
           <div class="field">
-            <label class="label" for="j-pos">Posición</label>
-            <select id="j-pos" name="posicion" class="select">
-              ${['Delantero', 'Mediocampista', 'Defensa', 'Arquero'].map((p) => `<option ${jug?.posicion === p ? 'selected' : ''}>${p}</option>`).join('')}
+            <label class="label" for="j-niv">Perfil goleador (interno, oculto)</label>
+            <select id="j-niv" name="nivel_goleador" class="select">
+              ${['Normal', 'Goleador', 'Muy goleador'].map((n) => `<option ${nivInit === n ? 'selected' : ''}>${n}</option>`).join('')}
             </select>
           </div>
           <div class="field">
-            <label class="label" for="j-cuo">Cuota base sugerida (editable)</label>
-            <input id="j-cuo" name="cuota_base" type="number" step="0.05" min="1.05" max="35" class="input num" value="${jug?.cuota_base ?? 3.10}" />
+            <label class="label" for="j-cuo">Cuota base sugerida</label>
+            <input id="j-cuo" name="cuota_base" type="number" step="0.05" min="1.05" max="65" class="input num" value="${jug?.cuota_base ?? 3.50}" />
           </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="label" for="j-vm">Valor de mercado ($ K)</label>
+            <input id="j-vm" name="valor_mercado" type="number" step="5" min="0" max="99999" class="input num" value="${jug?.valor_mercado ?? 50}" />
+          </div>
+          <div class="field">
+            <label class="label" for="j-cl">Cláusula ($ K, 0 = libre)</label>
+            <input id="j-cl" name="clausula" type="number" step="5" min="0" max="99999" class="input num" value="${jug?.clausula ?? 0}" />
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="j-bio">Perfil / nota deportiva (TransferKchorros)</label>
+          <input id="j-bio" name="bio" maxlength="240" class="input" value="${esc(jug?.bio || '')}" placeholder="Ej. Zurdo, especialista en tiros libres" />
         </div>
       </form>`,
     footer: `<button type="button" class="btn btn-card" data-close>Cancelar</button><button type="button" id="btn-save-jug" class="btn btn-orange">Guardar</button>`,
   });
   const f = $('#f-jug', m.el);
-  f.posicion.onchange = () => { f.cuota_base.value = sugPos[f.posicion.value] || 3.00; };
+  f.posicion.onchange = () => { f.cuota_base.value = sugPos[f.posicion.value] || 3.50; };
   $('#btn-save-jug', m.el).onclick = async () => {
     if (!f.reportValidity()) return;
     const eqVal = f.equipo_id.value === '' ? null : Number(f.equipo_id.value);
-    const dorVal = f.dorsal.value === '' ? null : Number(f.dorsal.value);
     try {
       await api(jug ? `/admin/jugadores/${jug.id}` : '/admin/jugadores', {
         method: jug ? 'PUT' : 'POST',
-        body: { equipo_id: eqVal, nombre: f.nombre.value, posicion: f.posicion.value, dorsal: dorVal, cuota_base: Number(f.cuota_base.value) },
+        body: {
+          equipo_id: eqVal,
+          nombre: f.nombre.value,
+          posicion: f.posicion.value,
+          nivel_goleador: f.nivel_goleador.value,
+          dorsal: null,
+          cuota_base: Number(f.cuota_base.value),
+          valor_mercado: Number(f.valor_mercado.value) || 0,
+          clausula: Number(f.clausula.value) || 0,
+          bio: f.bio.value.trim(),
+        },
       });
       m.close();
+      state.transferData = null;
       toast('Jugador guardado');
       state.adminData = await api('/admin/resumen');
       await cargarTodo();
@@ -387,7 +535,11 @@ function htmlAdminFixture() {
           <h2 style="margin:0;font-size:15px">Partidos y Editor de Cuotas (${parts.length})</h2>
           <p class="screen-sub" style="margin:2px 0 0">Los partidos <strong>Auto-tabla</strong> se actualizan solos cada vez que liquidas un resultado (puestos, goles y goleadores).</p>
         </div>
-        <button type="button" id="btn-recalc-all" class="btn btn-sm btn-card">Recalcular todos los abiertos por tabla</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" id="btn-cierre-auto-all" class="btn btn-sm btn-card" title="Cerrar automáticamente cada partido al llegar su hora de inicio">Cierre auto por hora (todos)</button>
+          <button type="button" id="btn-cierre-man-all" class="btn btn-sm btn-card" title="Solo cerrar manualmente desde En vivo">Cierre manual (todos)</button>
+          <button type="button" id="btn-recalc-all" class="btn btn-sm btn-card">Recalcular todos los abiertos por tabla</button>
+        </div>
       </div>
       ${parts.map((p) => `
         <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -398,6 +550,7 @@ function htmlAdminFixture() {
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            ${p.estado === 'Abierto' ? `<span class="badge ${p.cierre_auto ? 'b-tu' : 'b-open'}">${p.cierre_auto ? 'Auto-hora' : 'Cierre manual'}</span>` : ''}
             ${p.estado === 'Abierto' ? `<span class="badge ${p.cuotas_manuales ? 'b-gold' : 'b-fin'}">${p.cuotas_manuales ? 'Manual' : 'Auto-tabla'}</span>` : ''}
             ${badgeEstadoPartido(p)}
             <button type="button" class="btn btn-sm btn-orange" data-edit-odds="${p.id}">Horario y Cuotas</button>
@@ -415,6 +568,7 @@ function enlazarAdminFixture() {
       const r = await api('/admin/fixture/generar', {
         method: 'POST',
         body: {
+          torneo_id: state.torneoId,
           ida_y_vuelta: f.ida_y_vuelta.checked,
           fecha_inicio: f.fecha_inicio.value || null,
           cancha: f.cancha.value,
@@ -433,6 +587,7 @@ function enlazarAdminFixture() {
       await api('/admin/partidos', {
         method: 'POST',
         body: {
+          torneo_id: state.torneoId,
           local_id: Number(f.local_id.value),
           visitante_id: Number(f.visitante_id.value),
           fase: f.fase.value,
@@ -446,6 +601,24 @@ function enlazarAdminFixture() {
     } catch (ex) { toast(ex.message, 'err'); }
   };
 
+  if ($('#btn-cierre-auto-all')) {
+    $('#btn-cierre-auto-all').onclick = async () => {
+      try {
+        const r = await api('/admin/fixture/cierre-modo', { method: 'POST', body: { cierre_auto: true } });
+        toast(`Cierre automático por hora activado en ${r.actualizados} partido(s)${r.cerrados_ahora ? ` · ${r.cerrados_ahora} cerrado(s) ahora` : ''}`);
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  }
+  if ($('#btn-cierre-man-all')) {
+    $('#btn-cierre-man-all').onclick = async () => {
+      try {
+        const r = await api('/admin/fixture/cierre-modo', { method: 'POST', body: { cierre_auto: false } });
+        toast(`Cierre manual activado en ${r.actualizados} partido(s)`);
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  }
   if ($('#btn-recalc-all')) {
     $('#btn-recalc-all').onclick = async () => {
       try {
@@ -478,6 +651,8 @@ function enlazarAdminFixture() {
 function abrirModalCuotas(p) {
   let cuotas = JSON.parse(JSON.stringify(p.cuotas || {}));
   let autoAjustar1x2 = true;
+  let unTiempo = Boolean(p.un_tiempo);
+  let cierreAuto = Boolean(p.cierre_auto);
   const jugs = [...(p.jugadores_local || []), ...(p.jugadores_visitante || [])];
   const scLista = ['1-0', '2-0', '2-1', '3-0', '3-1', '3-2', '0-0', '1-1', '2-2', '3-3', '0-1', '0-2', '1-2', '0-3', '1-3', '2-3'];
 
@@ -500,6 +675,22 @@ function abrirModalCuotas(p) {
         <div class="grid-2">
           <div class="field"><label class="label">Fecha y hora</label><input id="ed-fh" type="datetime-local" class="input num" value="${esc((p.fecha_hora || '').slice(0, 16))}" /></div>
           <div class="field"><label class="label">Cancha</label><input id="ed-can" class="input" value="${esc(p.cancha)}" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="label">Formato del partido</label>
+            <select id="ed-unt" class="select">
+              <option value="0" ${!unTiempo ? 'selected' : ''}>2 tiempos (1T y 2T)</option>
+              <option value="1" ${unTiempo ? 'selected' : ''}>1 solo tiempo</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="label">Cierre de apuestas</label>
+            <select id="ed-cauto" class="select">
+              <option value="0" ${!cierreAuto ? 'selected' : ''}>Manual (botón en En vivo)</option>
+              <option value="1" ${cierreAuto ? 'selected' : ''}>Automático al llegar la hora (Lima)</option>
+            </select>
+          </div>
         </div>
 
         <div class="card" style="background:var(--bg)">
@@ -566,6 +757,7 @@ function abrirModalCuotas(p) {
           <div><div class="mkt-title">Par / Impar</div><div class="grid-2">${inpO('par_impar', 'par', 'Par')}${inpO('par_impar', 'impar', 'Impar')}</div></div>
           <div><div class="mkt-title">Habrá autogol</div><div class="grid-2">${inpO('autogol', 'si', 'Sí')}${inpO('autogol', 'no', 'No')}</div></div>
         </div>
+        ${!unTiempo ? `
         <div class="grid-2">
           <div><div class="mkt-title">1er Tiempo</div>
             <div class="grid-2">${inpO('goles_1t', 'mas_0_5', '1T Más 0.5')}${inpO('goles_1t', 'menos_0_5', '1T Menos 0.5')}${inpO('goles_1t', 'mas_1_5', '1T Más 1.5')}${inpO('goles_1t', 'menos_1_5', '1T Menos 1.5')}</div>
@@ -573,7 +765,7 @@ function abrirModalCuotas(p) {
           <div><div class="mkt-title">2do Tiempo</div>
             <div class="grid-2">${inpO('goles_2t', 'mas_0_5', '2T Más 0.5')}${inpO('goles_2t', 'menos_0_5', '2T Menos 0.5')}${inpO('goles_2t', 'mas_1_5', '2T Más 1.5')}${inpO('goles_2t', 'menos_1_5', '2T Menos 1.5')}</div>
           </div>
-        </div>
+        </div>` : ''}
         <div><div class="mkt-title">Marcador exacto</div>
           <div class="grid-3">
             ${scLista.map((sc) => inpO('marcador_exacto', sc, `Marcador ${sc}`)).join('')}
@@ -587,6 +779,13 @@ function abrirModalCuotas(p) {
 
     $('#chk-auto-1x2', m.el).onchange = (e) => {
       autoAjustar1x2 = e.target.checked;
+    };
+    $('#ed-unt', m.el).onchange = (e) => {
+      unTiempo = e.target.value === '1';
+      pintar();
+    };
+    $('#ed-cauto', m.el).onchange = (e) => {
+      cierreAuto = e.target.value === '1';
     };
 
     $$('[data-om="1x2"]', m.el).forEach((inp) => {
@@ -664,7 +863,7 @@ function abrirModalCuotas(p) {
     try {
       await api(`/admin/partidos/${p.id}`, {
         method: 'PUT',
-        body: { fecha_hora: $('#ed-fh', m.el).value, cancha: $('#ed-can', m.el).value, cuotas: nuevas },
+        body: { fecha_hora: $('#ed-fh', m.el).value, cancha: $('#ed-can', m.el).value, un_tiempo: unTiempo, cierre_auto: cierreAuto, cuotas: nuevas },
       });
       m.close();
       toast('Horario y cuotas actualizados');
@@ -733,22 +932,29 @@ function htmlAdminEnVivo() {
       <div class="card" style="background:var(--bg)">
         <div class="fw-700" style="font-size:13px;margin-bottom:8px">2. Control en vivo (cerrar apuestas al iniciar el partido)</div>
         <div class="grid-3">
-          <div class="field"><label class="label" for="lv-min">Minuto / Tiempo</label><input id="lv-min" class="input" value="${esc(p.minuto || "1T 1'")}" /></div>
+          <div class="field"><label class="label" for="lv-min">Minuto / Tiempo</label><input id="lv-min" class="input" value="${esc(p.minuto || (p.un_tiempo ? "1'" : "1T 1'"))}" /></div>
           <div class="field"><label class="label" for="lv-gl">${esc(p.local.abreviatura)}</label><input id="lv-gl" type="number" min="0" class="input num" value="${p.goles_local ?? 0}" /></div>
           <div class="field"><label class="label" for="lv-gv">${esc(p.visitante.abreviatura)}</label><input id="lv-gv" type="number" min="0" class="input num" value="${p.goles_visitante ?? 0}" /></div>
         </div>
         <div class="grid-2" style="margin-top:8px">
           <button type="button" id="btn-cerrar-live" class="btn btn-orange">Cerrar apuestas (Poner EN VIVO)</button>
-          ${p.estado === 'En vivo' ? '<button type="button" id="btn-reabrir" class="btn btn-card">Reabrir apuestas</button>' : ''}
+          ${p.estado !== 'Abierto' ? '<button type="button" id="btn-reabrir" class="btn btn-card">Reabrir partido (volver a Abierto)</button>' : ''}
         </div>
       </div>
 
       <form id="f-liquidar" class="card stack" style="background:var(--bg)">
-        <div class="fw-700" style="font-size:13px">3. Resultado final, goleadores y liquidación atómica</div>
-        <div class="grid-2">
-          <div class="field"><label class="label" for="lq-1l">Goles 1T · ${esc(p.local.nombre)}</label><input id="lq-1l" name="g1l" type="number" min="0" class="input num" value="${p.goles_1t_local ?? 0}" required /></div>
-          <div class="field"><label class="label" for="lq-1v">Goles 1T · ${esc(p.visitante.nombre)}</label><input id="lq-1v" name="g1v" type="number" min="0" class="input num" value="${p.goles_1t_visitante ?? 0}" required /></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div class="fw-700" style="font-size:13px">3. Resultado final, goleadores y liquidación atómica</div>
+          <span class="badge b-open">${p.un_tiempo ? '1 solo tiempo' : '2 tiempos (1T y 2T)'}</span>
         </div>
+        ${p.un_tiempo ? `
+          <input type="hidden" name="g1l" value="0" />
+          <input type="hidden" name="g1v" value="0" />
+        ` : `
+          <div class="grid-2">
+            <div class="field"><label class="label" for="lq-1l">Goles 1T · ${esc(p.local.nombre)}</label><input id="lq-1l" name="g1l" type="number" min="0" class="input num" value="${p.goles_1t_local ?? 0}" required /></div>
+            <div class="field"><label class="label" for="lq-1v">Goles 1T · ${esc(p.visitante.nombre)}</label><input id="lq-1v" name="g1v" type="number" min="0" class="input num" value="${p.goles_1t_visitante ?? 0}" required /></div>
+          </div>`}
         <div class="grid-2">
           <div class="field"><label class="label" for="lq-fl">Goles Final · ${esc(p.local.nombre)}</label><input id="lq-fl" name="gfl" type="number" min="0" class="input num" value="${p.goles_local ?? 0}" required /></div>
           <div class="field"><label class="label" for="lq-fv">Goles Final · ${esc(p.visitante.nombre)}</label><input id="lq-fv" name="gfv" type="number" min="0" class="input num" value="${p.goles_visitante ?? 0}" required /></div>
@@ -760,11 +966,30 @@ function htmlAdminEnVivo() {
             <option value="1" ${p.primer_gol === '1' ? 'selected' : ''}>1 · ${esc(p.local.nombre)}</option>
             <option value="2" ${p.primer_gol === '2' ? 'selected' : ''}>2 · ${esc(p.visitante.nombre)}</option>
             <option value="ninguno" ${(!p.primer_gol || p.primer_gol === 'ninguno') ? 'selected' : ''}>Sin goles (0-0)</option>
+            <option value="no_registrado" ${p.primer_gol === 'no_registrado' ? 'selected' : ''}>No registrado (anular mercado 1er gol)</option>
           </select>
           <div id="lq-pg-hint" style="font-size:11px;color:var(--muted);margin-top:3px"></div>
         </div>
 
-        <div>
+        <label style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);cursor:pointer;font-size:12.5px">
+          <input type="checkbox" id="lq-no-gol" name="goleadores_no_registrados" ${p.goleadores_no_registrados ? 'checked' : ''} style="margin-top:2px" />
+          <span>
+            <strong>Goleadores no registrados</strong>
+            <span style="display:block;font-size:11.5px;color:var(--muted);margin-top:2px">Liquida solo con el marcador final. Si hubo goles, los mercados de Anotador y Autogol se anulan (se devuelve el monto o cuota 1.00 en combinadas).</span>
+          </span>
+        </label>
+
+        ${p.llave_codigo ? `
+          <div id="lq-pen-wrap" class="field hidden">
+            <label class="label" for="lq-pen">Empate en eliminatoria: ¿quién ganó por penales?</label>
+            <select id="lq-pen" name="ganador_penales_id" class="select">
+              <option value="${p.local.id}" ${p.ganador_penales_id === p.local.id ? 'selected' : ''}>${esc(p.local.nombre)}</option>
+              <option value="${p.visitante.id}" ${p.ganador_penales_id === p.visitante.id ? 'selected' : ''}>${esc(p.visitante.nombre)}</option>
+            </select>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px">Solo define quién avanza en la llave; las apuestas 1X2 se liquidan por el marcador reglamentario.</div>
+          </div>` : ''}
+
+        <div id="lq-goleadores-wrap">
           <div class="label" style="margin-bottom:6px">Desglose de goles por equipo (la suma de jugadores + autogoles debe coincidir con los Goles Finales de cada equipo)</div>
           <div class="grid-2">
             ${renderCajaGoleadores(p.local, jugsLocal, 'local', p.autogoles_local)}
@@ -779,7 +1004,10 @@ function htmlAdminEnVivo() {
         </button>
       </form>
 
-      <button type="button" id="btn-anular-part" class="btn btn-red">Anular partido (reembolsar tickets afectados)</button>
+      <div class="grid-2">
+        <button type="button" id="btn-refund-match-pend" class="btn btn-card">Reembolsar tickets pendientes de este partido</button>
+        <button type="button" id="btn-anular-part" class="btn btn-red">Anular partido (reembolsar tickets afectados)</button>
+      </div>
     </div>`;
 }
 
@@ -803,32 +1031,38 @@ function enlazarAdminEnVivo() {
 
   if ($('#btn-reabrir')) {
     $('#btn-reabrir').onclick = async () => {
+      if (p?.liquidado && !confirm('¿Reiniciar este partido a Abierto? Se borrará el resultado, se revertirán los tickets a Pendiente y se ajustarán los saldos pagados.')) return;
       try {
-        await api(`/admin/partidos/${pid}/reabrir`, { method: 'POST' });
-        toast('Apuestas reabiertas');
+        const r = await api(`/admin/partidos/${pid}/reabrir`, { method: 'POST' });
+        toast(`Partido reabierto a Abierto${r.tickets_revertidos ? ` · ${r.tickets_revertidos} ticket(s) revertidos` : ''}`);
+        state.adminData = await api('/admin/resumen');
         await cargarTodo();
       } catch (ex) { toast(ex.message, 'err'); }
     };
   }
 
   const f = $('#f-liquidar');
+  const esUnTiempo = Boolean(p?.un_tiempo);
   const validarGolesUI = (forzarCeroSiEquipoCero = false) => {
-    const g1l = Math.max(0, Number(f.g1l.value) || 0);
-    const g1v = Math.max(0, Number(f.g1v.value) || 0);
     const gfl = Math.max(0, Number(f.gfl.value) || 0);
     const gfv = Math.max(0, Number(f.gfv.value) || 0);
+    const g1l = esUnTiempo ? gfl : Math.max(0, Number(f.g1l.value) || 0);
+    const g1v = esUnTiempo ? gfv : Math.max(0, Number(f.g1v.value) || 0);
 
     // Deducción automática o selección manual de "Primero en marcar"
+    const sinGoleadores = Boolean($('#lq-no-gol', f)?.checked);
     const selPg = $('#lq-pg', f);
     const hintPg = $('#lq-pg-hint', f);
     if (selPg && hintPg) {
       const opt1 = selPg.querySelector('option[value="1"]');
       const opt2 = selPg.querySelector('option[value="2"]');
       const optN = selPg.querySelector('option[value="ninguno"]');
+      const optNR = selPg.querySelector('option[value="no_registrado"]');
       if (gfl === 0 && gfv === 0) {
         if (opt1) opt1.disabled = true;
         if (opt2) opt2.disabled = true;
         if (optN) optN.disabled = false;
+        if (optNR) optNR.disabled = true;
         selPg.value = 'ninguno';
         selPg.disabled = true;
         hintPg.textContent = 'Deducido automáticamente del 0-0 → Sin goles.';
@@ -836,6 +1070,7 @@ function enlazarAdminEnVivo() {
         if (opt1) opt1.disabled = false;
         if (opt2) opt2.disabled = true;
         if (optN) optN.disabled = true;
+        if (optNR) optNR.disabled = true;
         selPg.value = '1';
         selPg.disabled = true;
         hintPg.textContent = `Deducido automáticamente: solo anotó ${p?.local?.nombre || 'Local'}.`;
@@ -843,20 +1078,23 @@ function enlazarAdminEnVivo() {
         if (opt1) opt1.disabled = true;
         if (opt2) opt2.disabled = false;
         if (optN) optN.disabled = true;
+        if (optNR) optNR.disabled = true;
         selPg.value = '2';
         selPg.disabled = true;
         hintPg.textContent = `Deducido automáticamente: solo anotó ${p?.visitante?.nombre || 'Visitante'}.`;
-      } else if (g1l > 0 && g1v === 0) {
+      } else if (!esUnTiempo && g1l > 0 && g1v === 0) {
         if (opt1) opt1.disabled = false;
         if (opt2) opt2.disabled = true;
         if (optN) optN.disabled = true;
+        if (optNR) optNR.disabled = true;
         selPg.value = '1';
         selPg.disabled = true;
         hintPg.textContent = `Deducido automáticamente del 1T (${g1l}-${g1v}): abrió el marcador ${p?.local?.nombre || 'Local'}.`;
-      } else if (g1v > 0 && g1l === 0) {
+      } else if (!esUnTiempo && g1v > 0 && g1l === 0) {
         if (opt1) opt1.disabled = true;
         if (opt2) opt2.disabled = false;
         if (optN) optN.disabled = true;
+        if (optNR) optNR.disabled = true;
         selPg.value = '2';
         selPg.disabled = true;
         hintPg.textContent = `Deducido automáticamente del 1T (${g1l}-${g1v}): abrió el marcador ${p?.visitante?.nombre || 'Visitante'}.`;
@@ -864,25 +1102,31 @@ function enlazarAdminEnVivo() {
         if (opt1) opt1.disabled = false;
         if (opt2) opt2.disabled = false;
         if (optN) optN.disabled = true;
+        if (optNR) optNR.disabled = false;
         selPg.disabled = false;
-        if (selPg.value === 'ninguno') selPg.value = '1';
-        hintPg.textContent = 'Ambos equipos anotaron en el mismo tiempo inicial: selecciona quién metió el primer gol.';
+        if (selPg.value === 'ninguno') selPg.value = sinGoleadores ? 'no_registrado' : '1';
+        hintPg.textContent = esUnTiempo
+          ? 'Ambos equipos anotaron: selecciona quién metió el primer gol o marca "No registrado".'
+          : 'Ambos equipos anotaron en el mismo tiempo inicial: selecciona quién metió el primer gol o marca "No registrado".';
       }
     }
+
+    const golWrap = $('#lq-goleadores-wrap', f);
+    if (golWrap) golWrap.style.opacity = sinGoleadores ? '0.45' : '1';
 
     const actualizarLado = (lado, metaFinal) => {
       const inpsJ = $$(`[data-gol-j][data-lado="${lado}"]`, f);
       const inpAg = $(`[data-ag-lado="${lado}"]`, f);
-      if (metaFinal === 0 && forzarCeroSiEquipoCero) {
+      if ((metaFinal === 0 && forzarCeroSiEquipoCero) || sinGoleadores) {
         inpsJ.forEach((i) => { i.value = '0'; });
         if (inpAg) inpAg.value = '0';
       }
       inpsJ.forEach((i) => {
-        i.disabled = metaFinal === 0;
+        i.disabled = sinGoleadores || metaFinal === 0;
         if (metaFinal === 0) i.value = '0';
       });
       if (inpAg) {
-        inpAg.disabled = metaFinal === 0;
+        inpAg.disabled = sinGoleadores || metaFinal === 0;
         if (metaFinal === 0) inpAg.value = '0';
       }
       const sumJ = inpsJ.reduce((acc, i) => acc + (Math.max(0, Number(i.value) || 0)), 0);
@@ -890,9 +1134,15 @@ function enlazarAdminEnVivo() {
       const tot = sumJ + ag;
       const badge = $(`#badge-sum-${lado}`, f);
       if (badge) {
-        badge.textContent = `Asignados: ${tot} / ${metaFinal}`;
-        badge.className = `badge num ${tot === metaFinal ? 'b-fin' : 'b-void'}`;
-        badge.style.textDecoration = 'none';
+        if (sinGoleadores) {
+          badge.textContent = 'No registrado';
+          badge.className = 'badge b-open';
+          badge.style.textDecoration = 'none';
+        } else {
+          badge.textContent = `Asignados: ${tot} / ${metaFinal}`;
+          badge.className = `badge num ${tot === metaFinal ? 'b-fin' : 'b-void'}`;
+          badge.style.textDecoration = 'none';
+        }
       }
       return tot;
     };
@@ -900,14 +1150,17 @@ function enlazarAdminEnVivo() {
     const totL = actualizarLado('local', gfl);
     const totV = actualizarLado('visitante', gfv);
 
+    const penWrap = $('#lq-pen-wrap', f);
+    if (penWrap) penWrap.classList.toggle('hidden', gfl !== gfv);
+
     const errs = [];
-    if (g1l > gfl || g1v > gfv) {
+    if (!esUnTiempo && (g1l > gfl || g1v > gfv)) {
       errs.push('Los goles del 1er tiempo no pueden ser mayores que los Goles Finales.');
     }
-    if (totL !== gfl) {
+    if (!sinGoleadores && totL !== gfl) {
       errs.push(`${p?.local?.nombre || 'Local'}: asignaste ${totL} gol(es) entre jugadores/autogoles, pero el marcador final dice ${gfl}.`);
     }
-    if (totV !== gfv) {
+    if (!sinGoleadores && totV !== gfv) {
       errs.push(`${p?.visitante?.nombre || 'Visitante'}: asignaste ${totV} gol(es) entre jugadores/autogoles, pero el marcador final dice ${gfv}.`);
     }
 
@@ -930,20 +1183,33 @@ function enlazarAdminEnVivo() {
   $$('[data-gol-j], [data-ag-lado]', f).forEach((inp) => {
     inp.addEventListener('input', () => validarGolesUI(false));
   });
+  const chkNoGol = $('#lq-no-gol', f);
+  if (chkNoGol) {
+    chkNoGol.addEventListener('change', () => {
+      const selPg = $('#lq-pg', f);
+      if (chkNoGol.checked && selPg && !selPg.disabled) selPg.value = 'no_registrado';
+      validarGolesUI(false);
+    });
+  }
   validarGolesUI(true);
 
   f.onsubmit = async (e) => {
     e.preventDefault();
     validarGolesUI(false);
     if ($('#btn-submit-liquidar', f).disabled) return;
+    const sinGoleadores = Boolean($('#lq-no-gol', f)?.checked);
     const goles_jugadores = {};
-    $$('[data-gol-j]', f).forEach((inp) => {
-      const v = Number(inp.value) || 0;
-      if (v > 0) goles_jugadores[inp.dataset.golJ] = v;
-    });
-    const agL = Number($('[data-ag-lado="local"]', f)?.value) || 0;
-    const agV = Number($('[data-ag-lado="visitante"]', f)?.value) || 0;
+    if (!sinGoleadores) {
+      $$('[data-gol-j]', f).forEach((inp) => {
+        const v = Number(inp.value) || 0;
+        if (v > 0) goles_jugadores[inp.dataset.golJ] = v;
+      });
+    }
+    const agL = sinGoleadores ? 0 : (Number($('[data-ag-lado="local"]', f)?.value) || 0);
+    const agV = sinGoleadores ? 0 : (Number($('[data-ag-lado="visitante"]', f)?.value) || 0);
     const pgVal = $('#lq-pg', f)?.value || null;
+    const penSel = $('#lq-pen', f);
+    const penVal = (p?.llave_codigo && Number(f.gfl.value) === Number(f.gfv.value) && penSel) ? Number(penSel.value) : null;
     try {
       const r = await api(`/admin/partidos/${pid}/liquidar`, {
         method: 'POST',
@@ -955,11 +1221,24 @@ function enlazarAdminEnVivo() {
           autogoles_local: agL,
           autogoles_visitante: agV,
           primer_gol: pgVal,
+          ganador_penales_id: penVal,
+          goleadores_no_registrados: sinGoleadores,
           goles_jugadores,
         },
       });
       const extraRecalc = r.partidos_cuotas_recalculadas ? ` · ${r.partidos_cuotas_recalculadas} partido(s) futuros reajustados por tabla` : '';
-      toast(`Partido liquidado · ${r.tickets_actualizados} ticket(s) actualizados${extraRecalc}`);
+      const extraKo = (r.llaves_generadas && r.llaves_generadas.length) ? ` · Llaves creadas: ${r.llaves_generadas.join(', ')}` : '';
+      toast(`Partido liquidado · ${r.tickets_actualizados} ticket(s) actualizados${extraRecalc}${extraKo}`);
+      state.adminData = await api('/admin/resumen');
+      await cargarTodo();
+    } catch (ex) { toast(ex.message, 'err'); }
+  };
+
+  $('#btn-refund-match-pend').onclick = async () => {
+    if (!confirm('¿Reembolsar todos los tickets pendientes que incluyan este partido? El partido seguirá abierto y los usuarios recibirán su monto apostado.')) return;
+    try {
+      const r = await api(`/admin/partidos/${pid}/reembolsar-pendientes`, { method: 'POST' });
+      toast(`Tickets pendientes revertidos · ${r.tickets_reembolsados} ticket(s) reembolsados (${fmtMoney(r.monto_reembolsado)})`);
       state.adminData = await api('/admin/resumen');
       await cargarTodo();
     } catch (ex) { toast(ex.message, 'err'); }
@@ -1084,7 +1363,10 @@ function htmlAdminFichajes() {
                   ${j.es_capitan ? '<span class="pill-cap">C</span>' : ''}
                   ${eq ? `<span style="font-size:12px;color:var(--muted)">· ${esc(eq.nombre)}</span>` : '<span class="pill-free">Libre</span>'}
                 </div>
-                <button type="button" class="btn btn-sm btn-card" data-adm-edit-j="${j.id}" aria-label="Editar jugador">${svgIcon('edit', 'ic-sm')}</button>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button type="button" class="btn btn-sm btn-card" data-adm-edit-j="${j.id}" aria-label="Editar jugador">${svgIcon('edit', 'ic-sm')}</button>
+                  <button type="button" class="btn btn-sm btn-red" data-adm-del-j="${j.id}" data-jnom="${esc(j.nombre)}" aria-label="Eliminar jugador">${svgIcon('trash', 'ic-sm')}</button>
+                </div>
               </div>
               <div class="grid-2" style="gap:8px">
                 <div style="display:flex;gap:6px;align-items:center">
@@ -1210,6 +1492,19 @@ function enlazarAdminFichajes() {
     };
   });
 
+  $$('[data-adm-del-j]').forEach((b) => {
+    b.onclick = async () => {
+      const nom = b.dataset.jnom || 'este jugador';
+      if (!confirm(`¿Eliminar permanentemente a ${nom}? Sus ofertas pendientes se anularán.`)) return;
+      try {
+        await api(`/admin/jugadores/${b.dataset.admDelJ}`, { method: 'DELETE' });
+        toast('Jugador eliminado');
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  });
+
   $$('[data-link-save]').forEach((b) => {
     b.onclick = async () => {
       const jid = Number(b.dataset.linkSave);
@@ -1317,7 +1612,10 @@ function htmlAdminUsuarios() {
                   ${u.jugador_id ? ` · ${esc(u.posicion || '')}${u.dorsal ? ` #${u.dorsal}` : ''}` : ''}
                 </div>
               </div>
-              <button type="button" class="btn btn-sm btn-orange" data-edit-urol="${u.id}">Designar roles</button>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm btn-orange" data-edit-urol="${u.id}">Designar roles</button>
+                ${!esYo ? `<button type="button" class="btn btn-sm btn-red" data-del-usr="${u.id}" data-unom="${esc(u.nombre)}" aria-label="Eliminar usuario">${svgIcon('trash', 'ic-sm')}<span>Eliminar</span></button>` : ''}
+              </div>
             </div>`;
         }).join('') || '<div class="empty-state">Aún no hay usuarios registrados.</div>'}
       </div>
@@ -1341,6 +1639,19 @@ function enlazarAdminUsuarios() {
     b.onclick = () => {
       const u = uMap.get(Number(b.dataset.editUrol));
       if (u) abrirModalRolesUsuario(u);
+    };
+  });
+
+  $$('[data-del-usr]').forEach((b) => {
+    b.onclick = async () => {
+      const nom = b.dataset.unom || 'este usuario';
+      if (!confirm(`¿Eliminar permanentemente la cuenta de ${nom} y sus tickets? Esta acción no se puede deshacer.`)) return;
+      try {
+        await api(`/admin/usuarios/${b.dataset.delUsr}`, { method: 'DELETE' });
+        toast('Usuario eliminado');
+        state.adminData = await api('/admin/resumen');
+        await cargarTodo();
+      } catch (ex) { toast(ex.message, 'err'); }
     };
   });
 }
@@ -1392,17 +1703,11 @@ function abrirModalRolesUsuario(u) {
               ${eqs.map((e) => `<option value="${e.id}" ${u.equipo_id === e.id ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}
             </select>
           </div>
-          <div class="grid-2">
-            <div class="field">
-              <label class="label" for="ur-pos">Posición</label>
-              <select id="ur-pos" name="posicion" class="select">
-                ${['Delantero', 'Mediocampista', 'Defensa', 'Arquero'].map((p) => `<option ${u.posicion === p ? 'selected' : ''}>${p}</option>`).join('')}
-              </select>
-            </div>
-            <div class="field">
-              <label class="label" for="ur-dor">Dorsal (opcional)</label>
-              <input id="ur-dor" name="dorsal" type="number" min="1" max="99" class="input num" value="${u.dorsal ?? ''}" placeholder="Ej. 10" />
-            </div>
+          <div class="field">
+            <label class="label" for="ur-pos">Posición</label>
+            <select id="ur-pos" name="posicion" class="select">
+              ${['Delantero', 'Mediocampista', 'Defensa', 'Arquero'].map((p) => `<option ${(u.posicion === p || (!['Delantero', 'Mediocampista', 'Defensa', 'Arquero'].includes(u.posicion) && p === 'Mediocampista')) ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
           </div>
           ${(!u.jugador_id && sinCuenta.length) ? `
             <div class="field">
@@ -1411,7 +1716,7 @@ function abrirModalRolesUsuario(u) {
                 <option value="">Crear nueva ficha con el nombre «${esc(u.nombre)}»</option>
                 ${sinCuenta.map((j) => {
                   const eqNom = j.equipo_id ? (eqMap.get(j.equipo_id)?.nombre || 'Equipo') : 'Agente libre';
-                  return `<option value="${j.id}">Vincular a: ${esc(j.nombre)} (${esc(eqNom)} · ${esc(j.posicion)})</option>`;
+                  return `<option value="${j.id}">Vincular a: ${esc(j.nombre)} (${esc(eqNom)})</option>`;
                 }).join('')}
               </select>
             </div>` : ''}
@@ -1432,8 +1737,7 @@ function abrirModalRolesUsuario(u) {
     $('#ur-exj', m.el).onchange = (e) => {
       const j = sinMapa.get(Number(e.target.value));
       if (j) {
-        f.posicion.value = j.posicion;
-        f.dorsal.value = j.dorsal ?? '';
+        if (['Muy goleador', 'Goleador', 'Normal'].includes(j.posicion)) f.posicion.value = j.posicion;
         if (j.equipo_id) f.equipo_id.value = String(j.equipo_id);
       }
     };
@@ -1447,7 +1751,7 @@ function abrirModalRolesUsuario(u) {
       rol_deportivo: dep,
       equipo_id: (dep === 'jugador' || dep === 'capitan') ? Number(f.equipo_id.value) : null,
       posicion: f.posicion.value,
-      dorsal: f.dorsal.value === '' ? null : Number(f.dorsal.value),
+      dorsal: null,
       jugador_existente_id: $('#ur-exj', m.el)?.value ? Number($('#ur-exj', m.el).value) : null,
     };
     const btn = $('#btn-save-urol', m.el);

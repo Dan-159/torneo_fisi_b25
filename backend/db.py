@@ -19,6 +19,16 @@ DB_PATH = DB_DIR / "torneo.db"
 BACKUP_DIR = BASE_DIR / "backups"
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS torneos (
+    id                  INTEGER PRIMARY KEY,
+    nombre              TEXT NOT NULL,
+    temporada           TEXT NOT NULL DEFAULT '2026',
+    estado              TEXT NOT NULL DEFAULT 'Activo', -- Activo | Finalizado | Proximo
+    cupos_clasificacion INTEGER NOT NULL DEFAULT 4,
+    es_actual           INTEGER NOT NULL DEFAULT 0,
+    creado              TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
 CREATE TABLE IF NOT EXISTS torneo_config (
     id                  INTEGER PRIMARY KEY CHECK (id = 1),
     nombre              TEXT NOT NULL DEFAULT 'Torneo FISI 2026',
@@ -289,7 +299,43 @@ def init_db() -> None:
         conn0.close()
 
     with get_conn(immediate=True) as conn:
+        cols_e = {r["name"] for r in conn.execute("PRAGMA table_info(equipos)")}
+        if "fuerza_base" not in cols_e:
+            conn.execute("ALTER TABLE equipos ADD COLUMN fuerza_base REAL NOT NULL DEFAULT 0.0")
+        if "titulos" not in cols_e:
+            conn.execute("ALTER TABLE equipos ADD COLUMN titulos INTEGER NOT NULL DEFAULT 0")
+        if "lema" not in cols_e:
+            conn.execute("ALTER TABLE equipos ADD COLUMN lema TEXT NOT NULL DEFAULT ''")
+
+        cols_j = {r["name"] for r in conn.execute("PRAGMA table_info(jugadores)")}
+        if "nivel_goleador" not in cols_j:
+            conn.execute("ALTER TABLE jugadores ADD COLUMN nivel_goleador TEXT NOT NULL DEFAULT 'Normal'")
+        valor_recien_creado = False
+        if "valor_mercado" not in cols_j:
+            conn.execute("ALTER TABLE jugadores ADD COLUMN valor_mercado REAL NOT NULL DEFAULT 50.0")
+            valor_recien_creado = True
+        if "clausula" not in cols_j:
+            conn.execute("ALTER TABLE jugadores ADD COLUMN clausula REAL NOT NULL DEFAULT 0.0")
+        if "bio" not in cols_j:
+            conn.execute("ALTER TABLE jugadores ADD COLUMN bio TEXT NOT NULL DEFAULT ''")
+
+        cols_o = {r["name"] for r in conn.execute("PRAGMA table_info(ofertas_fichaje)")}
+        if "precio_ofertado" not in cols_o:
+            conn.execute("ALTER TABLE ofertas_fichaje ADD COLUMN precio_ofertado REAL NOT NULL DEFAULT 0.0")
+        if "clausula_propuesta" not in cols_o:
+            conn.execute("ALTER TABLE ofertas_fichaje ADD COLUMN clausula_propuesta REAL NOT NULL DEFAULT 0.0")
+        if "aprobacion_club" not in cols_o:
+            conn.execute("ALTER TABLE ofertas_fichaje ADD COLUMN aprobacion_club TEXT NOT NULL DEFAULT 'no_requerida'")
+        if "respondida_club_en" not in cols_o:
+            conn.execute("ALTER TABLE ofertas_fichaje ADD COLUMN respondida_club_en TEXT")
+
+        cols_m = {r["name"] for r in conn.execute("PRAGMA table_info(movimientos_fichaje)")}
+        if "precio" not in cols_m:
+            conn.execute("ALTER TABLE movimientos_fichaje ADD COLUMN precio REAL NOT NULL DEFAULT 0.0")
+
         cols_p = {r["name"] for r in conn.execute("PRAGMA table_info(partidos)")}
+        if "torneo_id" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN torneo_id INTEGER NOT NULL DEFAULT 1")
         if "autogoles_local" not in cols_p:
             conn.execute("ALTER TABLE partidos ADD COLUMN autogoles_local INTEGER NOT NULL DEFAULT 0")
         if "autogoles_visitante" not in cols_p:
@@ -304,6 +350,23 @@ def init_db() -> None:
             conn.execute("ALTER TABLE partidos ADD COLUMN plantilla_visitante_json TEXT")
         if "mercados_suspendidos" not in cols_p:
             conn.execute("ALTER TABLE partidos ADD COLUMN mercados_suspendidos TEXT NOT NULL DEFAULT '[]'")
+        if "llave_codigo" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN llave_codigo TEXT")
+        if "ganador_penales_id" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN ganador_penales_id INTEGER REFERENCES equipos(id) ON DELETE SET NULL")
+        if "un_tiempo" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN un_tiempo INTEGER NOT NULL DEFAULT 0")
+        if "cierre_auto" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN cierre_auto INTEGER NOT NULL DEFAULT 0")
+        if "goleadores_no_registrados" not in cols_p:
+            conn.execute("ALTER TABLE partidos ADD COLUMN goleadores_no_registrados INTEGER NOT NULL DEFAULT 0")
+
+        cols_t = {r["name"] for r in conn.execute("PRAGMA table_info(tickets)")}
+        if "torneo_id" not in cols_t:
+            conn.execute("ALTER TABLE tickets ADD COLUMN torneo_id INTEGER NOT NULL DEFAULT 1")
+
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_partidos_torneo ON partidos(torneo_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_tickets_torneo ON tickets(torneo_id)")
 
         if not conn.execute("SELECT 1 FROM torneo_config WHERE id=1").fetchone():
             conn.execute(
@@ -321,8 +384,41 @@ def init_db() -> None:
                 "INSERT INTO mercado_config (id, abierto, plantilla_min, plantilla_max, expira_horas, enfriamiento_horas) VALUES (1, 0, 5, 12, 48, 24)"
             )
 
+        if conn.execute("SELECT COUNT(*) FROM torneos").fetchone()[0] == 0:
+            t_cfg = conn.execute("SELECT nombre, cupos_clasificacion FROM torneo_config WHERE id=1").fetchone()
+            t_nom = t_cfg["nombre"] if t_cfg else "3ER TORNEO DE INTERSECCIONES B25 2026"
+            t_cup = int(t_cfg["cupos_clasificacion"]) if t_cfg else 4
+            conn.execute(
+                "INSERT INTO torneos (id, nombre, temporada, estado, cupos_clasificacion, es_actual) VALUES (1, ?, '2026', 'Activo', ?, 1)",
+                (t_nom, t_cup),
+            )
+
         if conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
             sembrar_demo(conn)
+
+        if valor_recien_creado:
+            base_val = {
+                ("Muy goleador", "Delantero"): 120.0,
+                ("Muy goleador", "Mediocampista"): 105.0,
+                ("Muy goleador", "Defensa"): 90.0,
+                ("Goleador", "Delantero"): 85.0,
+                ("Goleador", "Mediocampista"): 75.0,
+                ("Goleador", "Defensa"): 65.0,
+                ("Normal", "Delantero"): 55.0,
+                ("Normal", "Mediocampista"): 45.0,
+                ("Normal", "Defensa"): 40.0,
+                ("Normal", "Arquero"): 50.0,
+            }
+            goles_hist = {
+                int(r["jugador_id"]): int(r["goles"] or 0)
+                for r in conn.execute("SELECT jugador_id, SUM(cantidad) AS goles FROM goles_partido GROUP BY jugador_id")
+            }
+            for jr in conn.execute("SELECT id, posicion, nivel_goleador, es_capitan FROM jugadores").fetchall():
+                v = base_val.get((jr["nivel_goleador"] or "Normal", jr["posicion"] or "Mediocampista"), 45.0)
+                if jr["es_capitan"]:
+                    v += 10.0
+                v += goles_hist.get(int(jr["id"]), 0) * 10.0
+                conn.execute("UPDATE jugadores SET valor_mercado=? WHERE id=?", (round(v, 1), jr["id"]))
 
         # Asegurar que todos los partidos existentes tengan todos los mercados nuevos en cuotas_json
         base_pareja = motor_cuotas.calcular_cuotas_desde_lambdas(1.35, 1.35, [], [])

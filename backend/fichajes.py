@@ -82,10 +82,10 @@ def obtener_mercado_config(conn: sqlite3.Connection) -> dict:
 
 
 def expirar_ofertas_vencidas(conn: sqlite3.Connection) -> int:
-    """Marca como Expirada toda oferta Pendiente cuyo vence_en ya pasó (incluso con mercado cerrado)."""
+    """Marca como Expirada toda oferta activa (Pendiente o Pendiente_Club) cuyo vence_en ya pasó."""
     ahora_s = _ahora_str()
     vencidas = conn.execute(
-        "SELECT id FROM ofertas_fichaje WHERE estado='Pendiente' AND vence_en <= ?",
+        "SELECT id FROM ofertas_fichaje WHERE estado IN ('Pendiente', 'Pendiente_Club') AND vence_en <= ?",
         (ahora_s,),
     ).fetchall()
     if not vencidas:
@@ -179,11 +179,17 @@ def obtener_contexto_usuario_jugador(conn: sqlite3.Connection, user_id: int | No
         (int(user_id),),
     ).fetchone()
     ofertas_pend = 0
+    ofertas_club_pend = 0
     if j:
         ofertas_pend = conn.execute(
             "SELECT COUNT(*) FROM ofertas_fichaje WHERE jugador_id=? AND estado='Pendiente'",
             (j["id"],),
         ).fetchone()[0]
+        if j["es_capitan"] and j["equipo_id"] is not None:
+            ofertas_club_pend = conn.execute(
+                "SELECT COUNT(*) FROM ofertas_fichaje WHERE equipo_origen_id=? AND estado='Pendiente_Club'",
+                (j["equipo_id"],),
+            ).fetchone()[0]
     notifs_no_leidas = conn.execute(
         "SELECT COUNT(*) FROM notificaciones WHERE usuario_id=? AND leida=0",
         (int(user_id),),
@@ -195,6 +201,7 @@ def obtener_contexto_usuario_jugador(conn: sqlite3.Connection, user_id: int | No
         "equipo_nombre": j["equipo_nombre"] if j else None,
         "es_capitan": bool(j["es_capitan"]) if (j and j["equipo_id"] is not None) else False,
         "ofertas_pendientes": int(ofertas_pend),
+        "ofertas_club_pendientes": int(ofertas_club_pend),
         "notificaciones_no_leidas": int(notifs_no_leidas),
     }
 
@@ -219,16 +226,16 @@ def _evaluar_razon_bloqueo(
         return "Sin cuenta"
 
     pend = conn.execute(
-        "SELECT 1 FROM ofertas_fichaje WHERE equipo_ofertante_id=? AND jugador_id=? AND estado='Pendiente' LIMIT 1",
+        "SELECT 1 FROM ofertas_fichaje WHERE equipo_ofertante_id=? AND jugador_id=? AND estado IN ('Pendiente', 'Pendiente_Club') LIMIT 1",
         (equipo_capitan_id, jug["id"]),
     ).fetchone()
     if pend:
         return "Oferta ya enviada"
 
-    # Enfriamiento tras rechazo
+    # Enfriamiento tras rechazo (jugador o club)
     ult_rech = conn.execute(
         """SELECT respondida_en FROM ofertas_fichaje
-           WHERE equipo_ofertante_id=? AND jugador_id=? AND estado='Rechazada'
+           WHERE equipo_ofertante_id=? AND jugador_id=? AND estado IN ('Rechazada', 'Rechazada_Club')
            ORDER BY id DESC LIMIT 1""",
         (equipo_capitan_id, jug["id"]),
     ).fetchone()
@@ -257,6 +264,7 @@ def _formatear_movimiento(r: sqlite3.Row, eq_map: dict[int, dict]) -> dict:
         "tipo": r["tipo"],
         "fecha": r["fecha"],
         "oferta_id": r["oferta_id"],
+        "precio": round(float(r["precio"] or 0.0), 1) if "precio" in r.keys() else 0.0,
         "nota": r["nota"] or "",
         "revertido": bool(r["revertido"]),
     }
@@ -292,6 +300,9 @@ def obtener_plantillas_publicas(conn: sqlite3.Connection) -> dict:
             "posicion": j["posicion"],
             "dorsal": j["dorsal"],
             "cuota_base": j["cuota_base"],
+            "valor_mercado": round(float(j.get("valor_mercado") or 50.0), 1),
+            "clausula": round(float(j.get("clausula") or 0.0), 1),
+            "bio": j.get("bio") or "",
             "es_capitan": bool(j["es_capitan"]),
             "usuario_id": j["usuario_id"],
             "tiene_cuenta": bool(j["usuario_id"]),
@@ -306,10 +317,12 @@ def obtener_plantillas_publicas(conn: sqlite3.Connection) -> dict:
     for e in equipos:
         lista = por_eq[e["id"]]
         cap = next((x for x in lista if x["es_capitan"]), None)
+        val_tot = round(sum(float(x["valor_mercado"]) for x in lista), 1)
         plantillas_eq.append({
             **e,
             "jugadores": lista,
             "cantidad": len(lista),
+            "valor_plantilla": val_tot,
             "capitan": cap,
             "incompleta": len(lista) < cfg["plantilla_min"],
             "llena": len(lista) >= cfg["plantilla_max"],
@@ -352,6 +365,41 @@ def obtener_perfil_jugador(conn: sqlite3.Connection, jugador_id: int, viewer_use
     ).fetchall()
     historial = [_formatear_movimiento(r, equipos) for r in mov_rows]
 
+    # Estadísticas por torneo para la ficha estilo Transfermarkt
+    torneos_rows = conn.execute("SELECT id, nombre, temporada, estado FROM torneos ORDER BY id DESC").fetchall()
+    goles_por_torneo = {
+        int(r["tid"]): int(r["goles"] or 0)
+        for r in conn.execute(
+            """SELECT COALESCE(p.torneo_id, 1) AS tid, SUM(g.cantidad) AS goles
+               FROM goles_partido g
+               JOIN partidos p ON p.id = g.partido_id AND p.estado='Finalizado'
+               WHERE g.jugador_id=?
+               GROUP BY COALESCE(p.torneo_id, 1)""",
+            (int(jugador_id),),
+        )
+    }
+    stats_torneos = []
+    for tr in torneos_rows:
+        tid = int(tr["id"])
+        pj_eq = 0
+        if jd["equipo_id"]:
+            pj_eq = conn.execute(
+                """SELECT COUNT(*) FROM partidos
+                   WHERE COALESCE(torneo_id, 1)=? AND estado='Finalizado'
+                     AND (local_id=? OR visitante_id=?)""",
+                (tid, jd["equipo_id"], jd["equipo_id"]),
+            ).fetchone()[0]
+        g_t = goles_por_torneo.get(tid, 0)
+        if pj_eq > 0 or g_t > 0 or tid == int(torneos_rows[0]["id"]):
+            stats_torneos.append({
+                "torneo_id": tid,
+                "torneo_nombre": tr["nombre"],
+                "temporada": tr["temporada"],
+                "estado": tr["estado"],
+                "pj_equipo": int(pj_eq),
+                "goles": g_t,
+            })
+
     puede_ofrecer = False
     razon_bloqueo = None
     cap_ctx = obtener_contexto_usuario_jugador(conn, viewer_user_id)
@@ -365,13 +413,18 @@ def obtener_perfil_jugador(conn: sqlite3.Connection, jugador_id: int, viewer_use
         "nombre": jd["nombre"],
         "posicion": jd["posicion"],
         "dorsal": jd["dorsal"],
+        "valor_mercado": round(float(jd.get("valor_mercado") or 50.0), 1),
+        "clausula": round(float(jd.get("clausula") or 0.0), 1),
+        "bio": jd.get("bio") or "",
         "es_capitan": bool(jd["es_capitan"]),
         "tiene_cuenta": bool(jd["usuario_id"]),
         "equipo": eq_act,
         "goles": goles_map.get(jd["id"], 0),
+        "estadisticas_por_torneo": stats_torneos,
         "historial": historial,
         "viewer_es_capitan": cap_ctx["es_capitan"],
         "viewer_equipo_id": cap_ctx["equipo_id"],
+        "puede_editar_clausula": bool(cap_ctx["es_capitan"] and cap_ctx["equipo_id"] and jd["equipo_id"] == cap_ctx["equipo_id"]),
         "puede_ofrecer": puede_ofrecer,
         "razon_bloqueo": razon_bloqueo,
         "mercado": cfg,
@@ -394,13 +447,19 @@ def _formatear_oferta(r: sqlite3.Row, eq_map: dict[int, dict]) -> dict:
         "jugador_posicion": r["jugador_posicion"],
         "equipo_origen_id": r["equipo_origen_id"],
         "equipo_origen_nombre": eorig["nombre"] if eorig else "Agente libre",
+        "equipo_origen_abrev": eorig["abreviatura"] if eorig else "LIB",
+        "equipo_origen_color": eorig["color"] if eorig else "#10b981",
         "estado": r["estado"],
+        "precio_ofertado": round(float(r["precio_ofertado"] or 0.0), 1) if "precio_ofertado" in r.keys() else 0.0,
+        "clausula_propuesta": round(float(r["clausula_propuesta"] or 0.0), 1) if "clausula_propuesta" in r.keys() else 0.0,
+        "aprobacion_club": r["aprobacion_club"] if "aprobacion_club" in r.keys() else "no_requerida",
+        "respondida_club_en": r["respondida_club_en"] if "respondida_club_en" in r.keys() else None,
         "mensaje": r["mensaje"] or "",
         "motivo_rechazo": r["motivo_rechazo"] or "",
         "creada_en": r["creada_en"],
         "vence_en": r["vence_en"],
         "respondida_en": r["respondida_en"],
-        "tiempo_restante": _tiempo_restante_texto(r["vence_en"]) if r["estado"] == "Pendiente" else "",
+        "tiempo_restante": _tiempo_restante_texto(r["vence_en"]) if r["estado"] in ("Pendiente", "Pendiente_Club") else "",
     }
 
 
@@ -438,6 +497,8 @@ def obtener_mercado_capitan(conn: sqlite3.Connection, user: dict) -> dict:
             "nombre": j["nombre"],
             "posicion": j["posicion"],
             "dorsal": j["dorsal"],
+            "valor_mercado": round(float(j.get("valor_mercado") or 50.0), 1),
+            "clausula": round(float(j.get("clausula") or 0.0), 1),
             "es_capitan": bool(j["es_capitan"]),
             "tiene_cuenta": bool(j["usuario_id"]),
             "equipo_id": j["equipo_id"],
@@ -451,7 +512,22 @@ def obtener_mercado_capitan(conn: sqlite3.Connection, user: dict) -> dict:
 
     ofertas_env = []
     ofertas_hist = []
+    entrantes_club = []
+    mi_plantilla = []
     if eq_cap_id:
+        for j in jugs:
+            if j["equipo_id"] == eq_cap_id:
+                mi_plantilla.append({
+                    "id": j["id"],
+                    "nombre": j["nombre"],
+                    "posicion": j["posicion"],
+                    "dorsal": j["dorsal"],
+                    "es_capitan": bool(j["es_capitan"]),
+                    "valor_mercado": round(float(j.get("valor_mercado") or 50.0), 1),
+                    "clausula": round(float(j.get("clausula") or 0.0), 1),
+                    "goles": goles_map.get(j["id"], 0),
+                })
+
         rows = conn.execute(
             """SELECT o.*, jc.nombre AS capitan_nombre, jt.nombre AS jugador_nombre, jt.posicion AS jugador_posicion
                FROM ofertas_fichaje o
@@ -463,18 +539,31 @@ def obtener_mercado_capitan(conn: sqlite3.Connection, user: dict) -> dict:
         ).fetchall()
         for r in rows:
             f = _formatear_oferta(r, equipos)
-            if f["estado"] == "Pendiente":
+            if f["estado"] in ("Pendiente", "Pendiente_Club"):
                 ofertas_env.append(f)
             else:
                 ofertas_hist.append(f)
+
+        rows_in = conn.execute(
+            """SELECT o.*, jc.nombre AS capitan_nombre, jt.nombre AS jugador_nombre, jt.posicion AS jugador_posicion
+               FROM ofertas_fichaje o
+               JOIN jugadores jc ON jc.id = o.capitan_id
+               JOIN jugadores jt ON jt.id = o.jugador_id
+               WHERE o.equipo_origen_id=? AND o.estado='Pendiente_Club'
+               ORDER BY o.id DESC""",
+            (eq_cap_id,),
+        ).fetchall()
+        entrantes_club = [_formatear_oferta(r, equipos) for r in rows_in]
 
     return {
         "mercado": cfg,
         "es_capitan": ctx["es_capitan"],
         "mi_equipo": mi_eq,
         "mi_cantidad": int(mi_cantidad),
+        "mi_plantilla": mi_plantilla,
         "candidatos": candidatos,
         "enviadas": ofertas_env,
+        "entrantes_club": entrantes_club,
         "historial": ofertas_hist,
     }
 
@@ -487,6 +576,7 @@ def obtener_ofertas_jugador(conn: sqlite3.Connection, user: dict) -> dict:
     equipos = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM equipos")}
 
     pendientes = []
+    en_negociacion_club = []
     historial = []
     en_vivo_bloqueo = False
     if ctx["jugador_id"]:
@@ -516,6 +606,8 @@ def obtener_ofertas_jugador(conn: sqlite3.Connection, user: dict) -> dict:
                     f["puede_aceptar"] = True
                     f["motivo_bloqueo"] = None
                 pendientes.append(f)
+            elif f["estado"] == "Pendiente_Club":
+                en_negociacion_club.append(f)
             else:
                 historial.append(f)
 
@@ -531,12 +623,27 @@ def obtener_ofertas_jugador(conn: sqlite3.Connection, user: dict) -> dict:
         "jugador": ctx,
         "en_vivo_bloqueo": en_vivo_bloqueo,
         "pendientes": pendientes,
+        "en_negociacion_club": en_negociacion_club,
         "historial": historial,
         "notificaciones": notifs,
     }
 
 
-def crear_oferta_atomico(conn: sqlite3.Connection, user: dict, jugador_id: int, mensaje: str = "") -> dict:
+def _fmt_precio_k(val: float) -> str:
+    v = round(float(val or 0.0), 1)
+    if v <= 0:
+        return "Pase libre"
+    return f"$ {int(v)}K" if v == int(v) else f"$ {v:.1f}K"
+
+
+def crear_oferta_atomico(
+    conn: sqlite3.Connection,
+    user: dict,
+    jugador_id: int,
+    mensaje: str = "",
+    precio_ofertado: float = 0.0,
+    clausula_propuesta: float = 0.0,
+) -> dict:
     expirar_ofertas_vencidas(conn)
     cfg = obtener_mercado_config(conn)
     ctx = obtener_contexto_usuario_jugador(conn, user["id"])
@@ -553,34 +660,186 @@ def crear_oferta_atomico(conn: sqlite3.Connection, user: dict, jugador_id: int, 
     if razon:
         raise HTTPException(400, f"No se puede enviar la oferta: {razon}.")
 
+    precio_clean = round(max(0.0, float(precio_ofertado or 0.0)), 1)
+    clausula_clean = round(max(0.0, float(clausula_propuesta or 0.0)), 1)
     msg_clean = (mensaje or "").strip()[:140]
     ahora = _ahora()
     vence = ahora + dt.timedelta(hours=cfg["expira_horas"])
 
+    # Regla de doble aprobación:
+    # - Agentes libres deciden solos -> estado 'Pendiente'
+    # - Jugadores con club: si se iguala/supera su cláusula (>0), pasa directo al jugador ('clausula');
+    #   de lo contrario requiere aprobación previa del capitán del club actual ('Pendiente_Club').
+    clausula_act = float(jug.get("clausula") or 0.0)
+    if jug["equipo_id"] is None:
+        estado_ini = "Pendiente"
+        aprob_club = "no_requerida"
+    elif clausula_act > 0 and precio_clean >= clausula_act:
+        estado_ini = "Pendiente"
+        aprob_club = "clausula"
+    else:
+        estado_ini = "Pendiente_Club"
+        aprob_club = "pendiente"
+
     cur = conn.execute(
         """INSERT INTO ofertas_fichaje
-           (equipo_ofertante_id, capitan_id, jugador_id, equipo_origen_id, estado, mensaje, creada_en, vence_en)
-           VALUES (?,?,?,?,'Pendiente',?,?,?)""",
+           (equipo_ofertante_id, capitan_id, jugador_id, equipo_origen_id, estado,
+            precio_ofertado, clausula_propuesta, aprobacion_club, mensaje, creada_en, vence_en)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (
             ctx["equipo_id"],
             ctx["jugador_id"],
             jug["id"],
             jug["equipo_id"],
+            estado_ini,
+            precio_clean,
+            clausula_clean,
+            aprob_club,
             msg_clean,
             ahora.strftime(FMT_ISO),
             vence.strftime(FMT_ISO),
         ),
     )
     oferta_id = cur.lastrowid
+    p_txt = _fmt_precio_k(precio_clean)
 
+    if estado_ini == "Pendiente_Club":
+        cap_orig_uid = _capitan_usuario_de_equipo(conn, jug["equipo_id"])
+        crear_notificacion(
+            conn,
+            cap_orig_uid,
+            "oferta_club_recibida",
+            f"{ctx['equipo_nombre']} ofertó {p_txt} por {jug['nombre']}. Aprueba o rechaza como capitán del club.",
+            f"oferta:{oferta_id}",
+        )
+        crear_notificacion(
+            conn,
+            jug["usuario_id"],
+            "oferta_en_negociacion",
+            f"{ctx['equipo_nombre']} presentó una oferta ({p_txt}) por ti. Aguarda aprobación de tu capitán.",
+            f"oferta:{oferta_id}",
+        )
+    elif aprob_club == "clausula":
+        cap_orig_uid = _capitan_usuario_de_equipo(conn, jug["equipo_id"])
+        crear_notificacion(
+            conn,
+            cap_orig_uid,
+            "clausula_activada",
+            f"{ctx['equipo_nombre']} igualó la cláusula ({p_txt}) de {jug['nombre']}. El jugador ahora decide.",
+            f"oferta:{oferta_id}",
+        )
+        crear_notificacion(
+            conn,
+            jug["usuario_id"],
+            "oferta_recibida",
+            f"{ctx['equipo_nombre']} activó tu cláusula ({p_txt}) y te envió oferta de fichaje.",
+            f"oferta:{oferta_id}",
+        )
+    else:
+        crear_notificacion(
+            conn,
+            jug["usuario_id"],
+            "oferta_recibida",
+            f"{ctx['equipo_nombre']} (Cap. {ctx['jugador_nombre']}) te envió una oferta de fichaje ({p_txt}).",
+            f"oferta:{oferta_id}",
+        )
+
+    return {"ok": True, "oferta_id": oferta_id, "estado": estado_ini, "aprobacion_club": aprob_club}
+
+
+def aprobar_oferta_club_atomico(conn: sqlite3.Connection, user: dict, oferta_id: int) -> dict:
+    """Paso 1 de doble aprobación: el capitán del club origen (o admin) aprueba el monto para que decida el jugador."""
+    expirar_ofertas_vencidas(conn)
+    cfg = obtener_mercado_config(conn)
+    if not cfg["abierto"]:
+        raise HTTPException(400, "El mercado de fichajes está cerrado.")
+
+    of = conn.execute("SELECT * FROM ofertas_fichaje WHERE id=?", (int(oferta_id),)).fetchone()
+    if not of:
+        raise HTTPException(404, "Oferta no encontrada.")
+    if of["estado"] != "Pendiente_Club":
+        raise HTTPException(400, f"Esta oferta no está esperando aprobación de club (estado: {of['estado']}).")
+
+    es_admin = user.get("rol") == "admin"
+    ctx = obtener_contexto_usuario_jugador(conn, user["id"])
+    if not es_admin and not (ctx["es_capitan"] and ctx["equipo_id"] == of["equipo_origen_id"]):
+        raise HTTPException(403, "Solo el capitán del club actual del jugador o un administrador puede aprobar esta oferta.")
+
+    jug = conn.execute("SELECT id, nombre, usuario_id FROM jugadores WHERE id=?", (of["jugador_id"],)).fetchone()
+    eq_dest = conn.execute("SELECT nombre FROM equipos WHERE id=?", (of["equipo_ofertante_id"],)).fetchone()
+    ahora_s = _ahora_str()
+    conn.execute(
+        "UPDATE ofertas_fichaje SET estado='Pendiente', aprobacion_club='aprobada', respondida_club_en=? WHERE id=?",
+        (ahora_s, of["id"]),
+    )
+
+    p_txt = _fmt_precio_k(of["precio_ofertado"])
+    if jug:
+        crear_notificacion(
+            conn,
+            jug["usuario_id"],
+            "oferta_recibida",
+            f"Tu club aprobó la oferta de {eq_dest['nombre'] if eq_dest else 'un club'} ({p_txt}). Ahora tú decides si aceptas.",
+            f"oferta:{of['id']}",
+        )
+    cap_dest_uid = _capitan_usuario_de_equipo(conn, of["equipo_ofertante_id"])
     crear_notificacion(
         conn,
-        jug["usuario_id"],
-        "oferta_recibida",
-        f"{ctx['equipo_nombre']} (Cap. {ctx['jugador_nombre']}) te envió una oferta de fichaje.",
-        f"oferta:{oferta_id}",
+        cap_dest_uid,
+        "oferta_club_aprobada",
+        f"El club aceptó tu oferta ({p_txt}) por {jug['nombre'] if jug else 'el jugador'}. Falta la decisión del jugador.",
+        f"oferta:{of['id']}",
     )
-    return {"ok": True, "oferta_id": oferta_id}
+    return {"ok": True}
+
+
+def rechazar_oferta_club_atomico(conn: sqlite3.Connection, user: dict, oferta_id: int, motivo: str = "") -> dict:
+    """Paso 1 de doble aprobación: el capitán del club origen (o admin) rechaza la oferta."""
+    expirar_ofertas_vencidas(conn)
+    of = conn.execute("SELECT * FROM ofertas_fichaje WHERE id=?", (int(oferta_id),)).fetchone()
+    if not of:
+        raise HTTPException(404, "Oferta no encontrada.")
+    if of["estado"] != "Pendiente_Club":
+        raise HTTPException(400, f"Esta oferta no está esperando aprobación de club ({of['estado']}).")
+
+    es_admin = user.get("rol") == "admin"
+    ctx = obtener_contexto_usuario_jugador(conn, user["id"])
+    if not es_admin and not (ctx["es_capitan"] and ctx["equipo_id"] == of["equipo_origen_id"]):
+        raise HTTPException(403, "Solo el capitán del club actual del jugador o un administrador puede rechazar esta oferta.")
+
+    motivo_clean = (motivo or "").strip()[:140]
+    ahora_s = _ahora_str()
+    conn.execute(
+        """UPDATE ofertas_fichaje
+           SET estado='Rechazada_Club', aprobacion_club='rechazada', motivo_rechazo=?, respondida_club_en=?, respondida_en=?
+           WHERE id=?""",
+        (motivo_clean, ahora_s, ahora_s, of["id"]),
+    )
+    jug = conn.execute("SELECT nombre FROM jugadores WHERE id=?", (of["jugador_id"],)).fetchone()
+    cap_dest_uid = _capitan_usuario_de_equipo(conn, of["equipo_ofertante_id"])
+    suf = f" Motivo: «{motivo_clean}»" if motivo_clean else ""
+    crear_notificacion(
+        conn,
+        cap_dest_uid,
+        "oferta_rechazada",
+        f"El club actual rechazó tu oferta por {jug['nombre'] if jug else 'el jugador'}.{suf}",
+        f"oferta:{of['id']}",
+    )
+    return {"ok": True}
+
+
+def actualizar_clausula_jugador_atomico(conn: sqlite3.Connection, user: dict, jugador_id: int, clausula: float) -> dict:
+    """Permite al capitán del club actual del jugador (o admin) fijar o quitar la cláusula de rescisión."""
+    jug = conn.execute("SELECT id, equipo_id, nombre FROM jugadores WHERE id=?", (int(jugador_id),)).fetchone()
+    if not jug:
+        raise HTTPException(404, "Jugador no encontrado.")
+    es_admin = user.get("rol") == "admin"
+    ctx = obtener_contexto_usuario_jugador(conn, user["id"])
+    if not es_admin and not (ctx["es_capitan"] and ctx["equipo_id"] and ctx["equipo_id"] == jug["equipo_id"]):
+        raise HTTPException(403, "Solo el capitán del club de este jugador o el administrador puede editar su cláusula.")
+    cl_clean = round(max(0.0, float(clausula or 0.0)), 1)
+    conn.execute("UPDATE jugadores SET clausula=? WHERE id=?", (cl_clean, jug["id"]))
+    return {"ok": True, "jugador_id": jug["id"], "clausula": cl_clean}
 
 
 def aceptar_oferta_atomico(conn: sqlite3.Connection, user: dict, oferta_id: int) -> dict:
@@ -639,20 +898,24 @@ def aceptar_oferta_atomico(conn: sqlite3.Connection, user: dict, oferta_id: int)
             "detail": f"La plantilla de {eq_dest['nombre']} ya alcanzó el máximo ({cfg['plantilla_max']}). La oferta pasó a Anulada.",
         }
 
-    # Ejecutar fichaje atómicamente (Regla 6)
+    # Ejecutar fichaje atómicamente (Regla 6) + actualizar valor de mercado/cláusula si corresponde
     origen_id = jug["equipo_id"]
+    precio_tr = round(float(of.get("precio_ofertado") or 0.0), 1)
+    cl_nueva = round(float(of.get("clausula_propuesta") or 0.0), 1)
+    val_act = round(float(jug.get("valor_mercado") or 50.0), 1)
+    nuevo_val = max(val_act, precio_tr) if precio_tr > 0 else val_act
     conn.execute(
-        "UPDATE jugadores SET equipo_id=?, es_capitan=0 WHERE id=?",
-        (of["equipo_ofertante_id"], jug["id"]),
+        "UPDATE jugadores SET equipo_id=?, es_capitan=0, valor_mercado=?, clausula=? WHERE id=?",
+        (of["equipo_ofertante_id"], nuevo_val, cl_nueva, jug["id"]),
     )
     conn.execute(
         "UPDATE ofertas_fichaje SET estado='Aceptada', equipo_origen_id=?, respondida_en=? WHERE id=?",
         (origen_id, ahora_s, of["id"]),
     )
 
-    # Anular otras ofertas pendientes del mismo jugador y notificar a esos capitanes (Regla 5)
+    # Anular otras ofertas activas del mismo jugador y notificar a esos capitanes (Regla 5)
     otras = conn.execute(
-        "SELECT id, equipo_ofertante_id FROM ofertas_fichaje WHERE jugador_id=? AND estado='Pendiente' AND id!=?",
+        "SELECT id, equipo_ofertante_id FROM ofertas_fichaje WHERE jugador_id=? AND estado IN ('Pendiente', 'Pendiente_Club') AND id!=?",
         (jug["id"], of["id"]),
     ).fetchall()
     for ot in otras:
@@ -669,11 +932,12 @@ def aceptar_oferta_atomico(conn: sqlite3.Connection, user: dict, oferta_id: int)
             f"oferta:{ot['id']}",
         )
 
-    # Registrar movimiento público
+    # Registrar movimiento público con precio pactado
+    nota_mov = "Cláusula activada y aceptada por el jugador" if of.get("aprobacion_club") == "clausula" else "Fichaje completado"
     conn.execute(
-        """INSERT INTO movimientos_fichaje (jugador_id, de_equipo_id, a_equipo_id, tipo, fecha, oferta_id, nota)
-           VALUES (?,?,?,'fichaje',?,?,?)""",
-        (jug["id"], origen_id, of["equipo_ofertante_id"], ahora_s, of["id"], "Fichaje aceptado por el jugador"),
+        """INSERT INTO movimientos_fichaje (jugador_id, de_equipo_id, a_equipo_id, tipo, fecha, oferta_id, precio, nota)
+           VALUES (?,?,?,'fichaje',?,?,?,?)""",
+        (jug["id"], origen_id, of["equipo_ofertante_id"], ahora_s, of["id"], precio_tr, nota_mov),
     )
 
     # Notificar al capitán que lo recibe y al capitán que lo pierde
@@ -740,8 +1004,8 @@ def cancelar_oferta_atomico(conn: sqlite3.Connection, user: dict, oferta_id: int
     of = conn.execute("SELECT * FROM ofertas_fichaje WHERE id=?", (int(oferta_id),)).fetchone()
     if not of:
         raise HTTPException(404, "Oferta no encontrada.")
-    if of["estado"] != "Pendiente":
-        raise HTTPException(400, f"La oferta ya no está pendiente ({of['estado']}).")
+    if of["estado"] not in ("Pendiente", "Pendiente_Club"):
+        raise HTTPException(400, f"La oferta ya no está activa ({of['estado']}).")
 
     es_admin = user.get("rol") == "admin"
     ctx = obtener_contexto_usuario_jugador(conn, user["id"])
@@ -754,6 +1018,66 @@ def cancelar_oferta_atomico(conn: sqlite3.Connection, user: dict, oferta_id: int
         (estado_dest, _ahora_str(), of["id"]),
     )
     return {"ok": True, "estado": estado_dest}
+
+
+def obtener_transferkchorros_hub(conn: sqlite3.Connection, torneo_id: int | None = None) -> dict:
+    """Payload editorial completo para la portada y vistas de TransferKchorros."""
+    from . import logica
+
+    pub = obtener_plantillas_publicas(conn)
+    equipos = pub["equipos"]
+    eq_map = {e["id"]: e for e in equipos}
+    torneos = logica.listar_torneos(conn)
+    tid = logica.resolver_torneo_id(conn, torneo_id)
+
+    # Ranking de jugadores más valiosos (todos los jugadores)
+    todos_jugs = []
+    for e in equipos:
+        for j in e["jugadores"]:
+            todos_jugs.append({
+                **j,
+                "equipo_nombre": e["nombre"],
+                "equipo_abrev": e["abreviatura"],
+                "equipo_color": e["color"],
+            })
+    for j in pub["agentes_libres"]:
+        todos_jugs.append({
+            **j,
+            "equipo_nombre": "Agente libre",
+            "equipo_abrev": "LIB",
+            "equipo_color": "#10b981",
+        })
+    todos_jugs.sort(key=lambda x: (-float(x["valor_mercado"]), -int(x["goles"]), x["nombre"].lower()))
+
+    # Negociaciones activas (en curso) para mezclar en el feed de Últimos Fichajes y Negociaciones
+    neg_rows = conn.execute(
+        """SELECT o.*, jc.nombre AS capitan_nombre, jt.nombre AS jugador_nombre, jt.posicion AS jugador_posicion
+           FROM ofertas_fichaje o
+           JOIN jugadores jc ON jc.id = o.capitan_id
+           JOIN jugadores jt ON jt.id = o.jugador_id
+           WHERE o.estado IN ('Pendiente_Club', 'Pendiente')
+           ORDER BY o.id DESC LIMIT 20"""
+    ).fetchall()
+    negociaciones = [_formatear_oferta(r, eq_map) for r in neg_rows]
+
+    # Próximo partido abierto o en vivo del torneo actual para el acceso rápido a BetKchorros
+    partidos = logica.obtener_partidos_enriquecidos(conn, tid)
+    proximo = next((p for p in partidos if p["estado"] == "En vivo"), None) or next(
+        (p for p in partidos if p["estado"] == "Abierto"), None
+    )
+
+    return {
+        "mercado": pub["mercado"],
+        "torneos": torneos,
+        "torneo_actual_id": tid,
+        "clubes": equipos,
+        "agentes_libres": pub["agentes_libres"],
+        "top_valiosos": todos_jugs,
+        "goleadores_historicos": logica.calcular_goleadores(conn, todos_torneos=True),
+        "movimientos": pub["movimientos"],
+        "negociaciones": negociaciones,
+        "proximo_partido": proximo,
+    }
 
 
 # ================================================================ Fotos de plantilla y sincronización de cuotas
@@ -801,7 +1125,8 @@ def sincronizar_anotadores_abiertos(conn: sqlite3.Connection) -> None:
                 nuevo_anot[jid_s] = prev_anot[jid_s]
             else:
                 nuevo_anot[jid_s] = motor_cuotas.cuota_sugerida_jugador(
-                    j.get("posicion", "Mediocampista"), 1.35, margen + 0.01, goles_map.get(j["id"], 0), 0
+                    j.get("posicion", "Mediocampista"), 1.35, margen + 0.01, goles_map.get(j["id"], 0), 0,
+                    nivel_goleador=j.get("nivel_goleador", "Normal"),
                 )
         cuotas["anotador"] = nuevo_anot
         conn.execute("UPDATE partidos SET cuotas_json=? WHERE id=?", (json.dumps(cuotas), p["id"]))
@@ -840,7 +1165,7 @@ def admin_asignar_capitan(conn: sqlite3.Connection, equipo_id: int, jugador_id: 
         conn.execute("UPDATE jugadores SET es_capitan=1 WHERE id=?", (int(jugador_id),))
         # Regla 9: un capitán no puede ser fichado -> anular ofertas pendientes dirigidas a él
         pends = conn.execute(
-            "SELECT id, equipo_ofertante_id FROM ofertas_fichaje WHERE jugador_id=? AND estado='Pendiente'",
+            "SELECT id, equipo_ofertante_id FROM ofertas_fichaje WHERE jugador_id=? AND estado IN ('Pendiente', 'Pendiente_Club')",
             (int(jugador_id),),
         ).fetchall()
         ahora_s = _ahora_str()
@@ -898,12 +1223,12 @@ def admin_mover_jugador_atomico(
     # Anular ofertas pendientes hacia el mismo destino (o si era capitán que salía, cancelar ofertas)
     if destino_equipo_id is not None:
         conn.execute(
-            "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE jugador_id=? AND equipo_ofertante_id=? AND estado='Pendiente'",
+            "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE jugador_id=? AND equipo_ofertante_id=? AND estado IN ('Pendiente', 'Pendiente_Club')",
             (ahora_s, int(jugador_id), destino_equipo_id),
         )
     if j["es_capitan"]:
         conn.execute(
-            "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE capitan_id=? AND estado='Pendiente'",
+            "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE capitan_id=? AND estado IN ('Pendiente', 'Pendiente_Club')",
             (ahora_s, int(jugador_id)),
         )
 
@@ -971,7 +1296,7 @@ def admin_preparar_eliminar_equipo(conn: sqlite3.Connection, equipo_id: int) -> 
     """Regla 12: al eliminar un equipo, sus jugadores pasan a Agente libre y sus ofertas pendientes a Anulada."""
     ahora_s = _ahora_str()
     pends = conn.execute(
-        "SELECT id, equipo_ofertante_id, jugador_id FROM ofertas_fichaje WHERE estado='Pendiente' AND (equipo_ofertante_id=? OR equipo_origen_id=?)",
+        "SELECT id, equipo_ofertante_id, jugador_id FROM ofertas_fichaje WHERE estado IN ('Pendiente', 'Pendiente_Club') AND (equipo_ofertante_id=? OR equipo_origen_id=?)",
         (int(equipo_id), int(equipo_id)),
     ).fetchall()
     for of in pends:
@@ -996,7 +1321,7 @@ def admin_preparar_eliminar_jugador(conn: sqlite3.Connection, jugador_id: int) -
     j = conn.execute("SELECT nombre FROM jugadores WHERE id=?", (int(jugador_id),)).fetchone()
     jnom = j["nombre"] if j else f"Jugador #{jugador_id}"
     pends = conn.execute(
-        "SELECT id, equipo_ofertante_id FROM ofertas_fichaje WHERE estado='Pendiente' AND (jugador_id=? OR capitan_id=?)",
+        "SELECT id, equipo_ofertante_id FROM ofertas_fichaje WHERE estado IN ('Pendiente', 'Pendiente_Club') AND (jugador_id=? OR capitan_id=?)",
         (int(jugador_id), int(jugador_id)),
     ).fetchall()
     for of in pends:
@@ -1104,7 +1429,7 @@ def admin_asignar_roles_usuario_atomico(
         if j_act:
             ahora_s = _ahora_str()
             conn.execute(
-                "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE estado='Pendiente' AND (jugador_id=? OR capitan_id=?)",
+                "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE estado IN ('Pendiente', 'Pendiente_Club') AND (jugador_id=? OR capitan_id=?)",
                 (ahora_s, j_act["id"], j_act["id"]),
             )
             conn.execute(
@@ -1195,9 +1520,37 @@ def admin_asignar_roles_usuario_atomico(
         if j_target["es_capitan"]:
             conn.execute("UPDATE jugadores SET es_capitan=0 WHERE id=?", (j_target["id"],))
             conn.execute(
-                "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE capitan_id=? AND estado='Pendiente'",
+                "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE capitan_id=? AND estado IN ('Pendiente', 'Pendiente_Club')",
                 (_ahora_str(), j_target["id"]),
             )
 
     sincronizar_anotadores_abiertos(conn)
     return {"ok": True, "jugador_id": j_target["id"]}
+
+
+def admin_eliminar_usuario_atomico(conn: sqlite3.Connection, target_user_id: int, actor_admin_id: int) -> dict:
+    """Elimina una cuenta de usuario, desvincula su ficha de jugador si tenía una y anula ofertas pendientes."""
+    u = conn.execute("SELECT id, rol FROM usuarios WHERE id=?", (int(target_user_id),)).fetchone()
+    if not u:
+        raise HTTPException(404, "Usuario no encontrado.")
+    if u["id"] == int(actor_admin_id):
+        raise HTTPException(400, "No puedes eliminar tu propia cuenta de administrador.")
+    if u["rol"] == "admin":
+        otros = conn.execute(
+            "SELECT COUNT(*) FROM usuarios WHERE rol='admin' AND verificado=1 AND id!=?",
+            (u["id"],),
+        ).fetchone()[0]
+        if otros == 0:
+            raise HTTPException(400, "Debe quedar al menos otro administrador activo.")
+
+    j = conn.execute("SELECT id FROM jugadores WHERE usuario_id=?", (u["id"],)).fetchone()
+    if j:
+        ahora_s = _ahora_str()
+        conn.execute(
+            "UPDATE ofertas_fichaje SET estado='Anulada', respondida_en=? WHERE estado IN ('Pendiente', 'Pendiente_Club') AND (jugador_id=? OR capitan_id=?)",
+            (ahora_s, j["id"], j["id"]),
+        )
+        conn.execute("UPDATE jugadores SET usuario_id=NULL, es_capitan=0 WHERE id=?", (j["id"],))
+
+    conn.execute("DELETE FROM usuarios WHERE id=?", (u["id"],))
+    return {"ok": True}

@@ -75,7 +75,14 @@ function escudoSVG(equipo, grande = false) {
 }
 
 const state = {
-  route: 'partidos',
+  route: 'inicio',
+  torneoId: null,
+  transferData: null,
+  clubFilter: null,
+  jugQuery: '',
+  jugPosFilter: 'Todas',
+  jugClubFilter: '',
+  activePlayerId: null,
   data: null,
   tickets: [],
   adminData: null,
@@ -381,7 +388,7 @@ function abrirModalAuth(modoInicial = 'login') {
   let devCodigo = '';
 
   const m = openModal({
-    title: 'Ingresar al Torneo',
+    title: 'Ingresar a Kchorros FC · Base 25 FISI',
     body: `<div id="auth-wrap"></div>`,
   });
 

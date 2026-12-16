@@ -33,34 +33,90 @@ const NOMBRES_MERCADO_BETANO = {
 function renderTopAndNav() {
   const d = state.data;
   const u = d.usuario;
+  const esAdmin = u?.rol === 'admin';
+  const pj = d.perfil_jugador || {};
+  const enHub = esRutaHub(state.route);
+  const enTransfer = esRutaTransfer(state.route);
+  const enBet = !enHub && !enTransfer;
+
+  document.body.classList.toggle('portal-hub', enHub);
+  document.body.classList.toggle('portal-transfer', enTransfer);
+  document.body.classList.toggle('portal-bet', enBet);
+
+  const wm = $('#brand-wordmark');
+  if (wm) {
+    if (enTransfer) wm.innerHTML = 'TRANSFER<span class="kfc-wordmark-sub">KCHORROS</span>';
+    else if (enBet) wm.innerHTML = 'BET<span class="kfc-wordmark-sub">KCHORROS</span>';
+    else wm.innerHTML = 'KCHORROS<span class="kfc-wordmark-sub">FC</span>';
+  }
 
   const brand = $('#brand-home');
   if (brand) {
     brand.onclick = () => {
       state.activeMatchId = null;
-      state.phaseFilter = 'Todas';
-      state.teamFilter = null;
-      state.matchFilter = 'Todos';
-      location.hash = '#/partidos';
+      state.route = 'inicio';
+      location.hash = '#/inicio';
       renderView();
     };
   }
 
+  const sw = $('#portal-switcher');
+  if (sw) {
+    sw.innerHTML = `
+      <button type="button" class="kfc-sw-btn ${enTransfer ? 'active-transfer' : ''}" data-sw-portal="transfer">TransferKchorros</button>
+      <button type="button" class="kfc-sw-btn ${enBet ? 'active-bet' : ''}" data-sw-portal="bet">BetKchorros</button>`;
+    $$('[data-sw-portal]', sw).forEach((b) => {
+      b.onclick = () => {
+        if (b.dataset.swPortal === 'transfer') {
+          state.route = 'transfer';
+          location.hash = '#/transfer';
+        } else {
+          state.activeMatchId = null;
+          state.route = 'partidos';
+          location.hash = '#/partidos';
+        }
+        renderView();
+      };
+    });
+  }
+
+  const tw = $('#torneo-select-wrap');
+  const torneos = d.torneos || [];
+  if (tw) {
+    if (torneos.length) {
+      const selId = Number(state.torneoId || d.torneo_actual_id || torneos[0].id);
+      tw.innerHTML = `
+        <select id="sel-torneo-global" class="kfc-torneo-select" aria-label="Seleccionar torneo">
+          ${torneos.map((t) => `<option value="${t.id}" ${t.id === selId ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}
+        </select>`;
+      $('#sel-torneo-global').onchange = async (e) => {
+        state.torneoId = Number(e.target.value);
+        state.transferData = null;
+        state.activeMatchId = null;
+        state.phaseFilter = 'Todas';
+        await cargarTodo();
+      };
+    } else {
+      tw.innerHTML = '';
+    }
+  }
+
   if (u) {
-    const pj = d.perfil_jugador || {};
-    const cntNotif = Number(pj.ofertas_pendientes || 0) + Number(pj.notificaciones_no_leidas || 0);
+    const cntNotif = Number(pj.ofertas_pendientes || 0) + Number(pj.ofertas_club_pendientes || 0) + Number(pj.notificaciones_no_leidas || 0);
+    const rol = etiquetaRolUsuario();
     $('#top-user').innerHTML = `
-      <button type="button" id="btn-open-ofertas" class="bt-bell-btn" aria-label="Ofertas y notificaciones" title="Ofertas recibidas y notificaciones">
-        ${svgIcon('bell', 'ic-sm')}<span>Ofertas</span>
+      <button type="button" id="btn-open-ofertas" class="bt-bell-btn" aria-label="Ofertas y notificaciones" title="Ofertas y notificaciones">
+        ${svgIcon('bell', 'ic-sm')}
         ${cntNotif > 0 ? `<span class="bt-bell-badge num">${cntNotif}</span>` : ''}
       </button>
-      <span class="bal-pill num" title="Saldo virtual disponible">${fmtMoney(u.saldo)}</span>
-      <button type="button" id="btn-logout" class="bt-top-icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión (${esc(u.nombre)})">
+      <span class="kfc-role-pill" title="${esc(u.nombre)}"><span class="kfc-role-dot ${rol.cls}"></span>${esc(rol.txt)}</span>
+      <span class="bal-pill num" title="Saldo virtual BetKchorros">${fmtMoney(u.saldo)}</span>
+      <button type="button" id="btn-logout" class="bt-top-icon-btn kfc-icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión (${esc(u.nombre)})">
         ${svgIcon('logout', 'ic-sm')}
       </button>`;
     $('#btn-open-ofertas').onclick = () => {
-      state.route = 'ofertas';
-      location.hash = '#/ofertas';
+      state.route = (pj.es_capitan && pj.ofertas_club_pendientes > 0) ? 'mercado' : 'ofertas';
+      location.hash = `#/${state.route}`;
       renderView();
     };
     $('#btn-logout').onclick = async () => {
@@ -68,6 +124,7 @@ function renderTopAndNav() {
       state.slip = [];
       state.mercadoData = null;
       state.ofertasData = null;
+      state.transferData = null;
       toast('Sesión cerrada');
       await cargarTodo();
     };
@@ -79,19 +136,48 @@ function renderTopAndNav() {
     $('#btn-open-login').onclick = () => abrirModalAuth('login');
   }
 
-  const routes = getRoutes();
-  const extraRoutes = new Set(['mercado', 'ofertas']);
-  if (!routes.some((r) => r.id === state.route) && !extraRoutes.has(state.route)) state.route = 'partidos';
+  const abiertasCnt = u ? (state.tickets || []).filter((t) => t.estado === 'Pendiente').length : 0;
 
-  $('#nav-desktop').innerHTML = routes.map((r) => `
-    <a href="#/${r.id}" class="nav-d-btn ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
-      <span>${r.label}</span>
-    </a>`).join('');
+  if (enTransfer) {
+    const tRoutes = [
+      { id: 'transfer', label: 'Inicio', mob: 'Inicio', ic: 'trophy' },
+      { id: 'clubes', label: 'Clubes y Plantillas', mob: 'Clubes', ic: 'users' },
+      { id: 'jugadores', label: 'Jugadores', mob: 'Jugadores', ic: 'user' },
+    ];
+    if (pj.es_capitan || esAdmin) {
+      tRoutes.push({ id: 'mercado', label: pj.ofertas_club_pendientes > 0 ? `Mercado (${pj.ofertas_club_pendientes})` : 'Mercado de Fichajes', mob: 'Mercado', ic: 'swap' });
+    }
+    if (u) {
+      tRoutes.push({ id: 'ofertas', label: pj.ofertas_pendientes > 0 ? `Mis Ofertas (${pj.ofertas_pendientes})` : 'Mis Ofertas', mob: 'Ofertas', ic: 'bell' });
+    }
+    if (esAdmin) tRoutes.push({ id: 'admin', label: 'Admin', mob: 'Admin', ic: 'settings' });
 
-  $('#nav-mobile').innerHTML = routes.filter((r) => r.id !== 'envivo').map((r) => `
-    <a href="#/${r.id}" class="nav-m-btn ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
-      ${svgIcon(r.ic)}<span>${r.mob}</span>
-    </a>`).join('');
+    $('#nav-desktop').innerHTML = `<div class="kfc-subnav-in">${tRoutes.map((r) => `
+      <a href="#/${r.id}" class="kfc-sub-link ${state.route === r.id || (r.id === 'jugadores' && state.route === 'jugador') ? 'active' : ''}" data-nav-id="${r.id}">${esc(r.label)}</a>`).join('')}
+      <a href="#/partidos" class="kfc-sub-link" style="margin-left:auto;color:#FF9A62" data-nav-id="partidos">Ir a BetKchorros ›</a></div>`;
+    $('#nav-mobile').innerHTML = tRoutes.slice(0, 5).map((r) => `
+      <a href="#/${r.id}" class="nav-m-btn ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
+        <span class="nav-ic-wrap">${svgIcon(r.ic)}</span>
+        <span>${esc(r.mob)}</span>
+      </a>`).join('');
+  } else {
+    const routes = getRoutes();
+    $('#nav-desktop').innerHTML = `<div class="kfc-subnav-in">${routes.map((r) => `
+      <a href="#/${r.id}" class="kfc-sub-link ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
+        <span>${r.label}</span>
+        ${r.id === 'tickets' && abiertasCnt > 0 ? `<span class="nav-d-open-badge num" title="${abiertasCnt} ticket(s) abierto(s)">${abiertasCnt}</span>` : ''}
+      </a>`).join('')}
+      <a href="#/transfer" class="kfc-sub-link" style="margin-left:auto;color:#85BDFF">Ir a TransferKchorros ›</a></div>`;
+
+    $('#nav-mobile').innerHTML = routes.filter((r) => r.id !== 'envivo').map((r) => `
+      <a href="#/${r.id}" class="nav-m-btn ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
+        <span class="nav-ic-wrap">
+          ${svgIcon(r.ic)}
+          ${r.id === 'tickets' && abiertasCnt > 0 ? `<span class="nav-open-badge num" aria-label="${abiertasCnt} apuestas abiertas">${abiertasCnt}</span>` : ''}
+        </span>
+        <span>${r.mob}</span>
+      </a>`).join('');
+  }
 
   $$('[data-nav-id="partidos"]').forEach((a) => {
     a.onclick = () => {
@@ -146,6 +232,9 @@ function renderSidebarLeft() {
       </button>
       <button type="button" class="bt-side-link ${state.route === 'tabla' && state.tablaSub === 'Goleadores' ? 'active' : ''}" data-sl-go="tabla-gol">
         <span class="bt-side-link-in">${svgIcon('bolt', 'ic-sm')}<span>Goleadores del Torneo</span></span>
+      </button>
+      <button type="button" class="bt-side-link ${state.route === 'tabla' && state.tablaSub === 'Eliminatoria' ? 'active' : ''}" data-sl-go="tabla-ko">
+        <span class="bt-side-link-in">${svgIcon('trophy', 'ic-sm')}<span>Ronda Eliminatoria</span></span>
       </button>
       <button type="button" class="bt-side-link ${state.route === 'tabla' && state.tablaSub === 'Plantillas' ? 'active' : ''}" data-sl-go="tabla-plan">
         <span class="bt-side-link-in">${svgIcon('users', 'ic-sm')}<span>Plantillas de Equipos</span></span>
@@ -211,6 +300,10 @@ function renderSidebarLeft() {
         location.hash = '#/tabla';
       } else if (dest === 'tabla-gol') {
         state.tablaSub = 'Goleadores';
+        state.route = 'tabla';
+        location.hash = '#/tabla';
+      } else if (dest === 'tabla-ko') {
+        state.tablaSub = 'Eliminatoria';
         state.route = 'tabla';
         location.hash = '#/tabla';
       } else if (dest === 'tabla-plan') {
@@ -820,12 +913,12 @@ function renderDetallePartidoBetano(p, todosPartidos) {
     { id: 'Populares', lbl: 'Populares' },
     { id: 'Goles', lbl: 'Goles' },
     { id: 'Jugadores', lbl: 'Jugadores' },
-    { id: 'Mitades', lbl: 'Mitades (1T/2T)' },
+    ...(p.un_tiempo ? [] : [{ id: 'Mitades', lbl: 'Mitades (1T/2T)' }]),
     { id: 'Marcador', lbl: 'Marcador exacto' },
     { id: 'Todos', lbl: 'Todos' },
   ];
-
-  const mostrarCat = (cats) => tab === 'Todos' || cats.includes(tab);
+  const tabEff = (p.un_tiempo && tab === 'Mitades') ? 'Populares' : tab;
+  const mostrarCat = (cats) => tabEff === 'Todos' || cats.includes(tabEff);
   const bbBadge = `<span class="badge b-bb">BB</span>`;
 
   // Dato estadístico real del equipo en la tabla para replicar el banner de 00:12 / 00:17
@@ -940,8 +1033,8 @@ function renderDetallePartidoBetano(p, todosPartidos) {
     ));
   }
 
-  // 7. Mitades (1er Tiempo y 2do Tiempo)
-  if (mostrarCat(['Mitades', 'Goles'])) {
+  // 7. Mitades (1er Tiempo y 2do Tiempo — solo en partidos de 2 tiempos)
+  if (!p.un_tiempo && mostrarCat(['Mitades', 'Goles'])) {
     bloques.push(bloqueMercadoBetano(
       'goles_1t',
       '1er Tiempo - Goles Totales Más/Menos',
@@ -1075,7 +1168,7 @@ function renderDetallePartidoBetano(p, todosPartidos) {
     </div>
 
     <div class="bt-event-hero">
-      <div class="bt-event-date num">${fmtFechaHora(p.fecha_hora)} · ${esc(p.cancha)}</div>
+      <div class="bt-event-date num">${fmtFechaHora(p.fecha_hora)} · ${esc(p.cancha)}${p.un_tiempo ? ' · 1 tiempo' : ' · 2 tiempos'}</div>
       <div class="bt-scoreboard">
         <div class="bt-sb-side left">
           <span class="bt-sb-team-name">${esc(h.nombre)}</span>
@@ -1096,7 +1189,7 @@ function renderDetallePartidoBetano(p, todosPartidos) {
     ${abierto ? `
       <div class="bt-mkt-bar">
         <div class="bt-mkt-tabs" role="tablist">
-          ${tabs.map((t) => `<button type="button" class="bt-mkt-tab ${tab === t.id ? 'active' : ''}" data-mkt-tab="${t.id}">${esc(t.lbl)}</button>`).join('')}
+          ${tabs.map((t) => `<button type="button" class="bt-mkt-tab ${tabEff === t.id ? 'active' : ''}" data-mkt-tab="${t.id}">${esc(t.lbl)}</button>`).join('')}
         </div>
         <button type="button" id="btn-bb-switch" class="bt-bb-toggle" title="Activar/Desactivar Bet Builder (Combinada mismo partido)">
           <span style="color:var(--orange)">${svgIcon('builder', 'ic-sm')}</span>
@@ -1406,7 +1499,7 @@ async function abrirModalConfirmarOferta(cand, mercadoInfo) {
         <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fafbfc;font-size:13px">
           <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:5px">
             <span class="t-muted">Jugador</span>
-            <strong>${esc(cand.nombre)} (${esc(cand.posicion)})</strong>
+            <strong>${esc(cand.nombre)}</strong>
           </div>
           <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:5px">
             <span class="t-muted">Equipo actual</span>
@@ -1464,7 +1557,7 @@ async function abrirModalPerfilJugador(jugadorId) {
   const eq = pf.equipo;
   const mostrarBtnOferta = pf.viewer_es_capitan && (!eq || eq.id !== pf.viewer_equipo_id);
   const m = openModal({
-    title: `${pf.dorsal ? `#${pf.dorsal} · ` : ''}${esc(pf.nombre)}`,
+    title: esc(pf.nombre),
     body: `
       <div class="stack">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fafbfc">
@@ -1474,7 +1567,6 @@ async function abrirModalPerfilJugador(jugadorId) {
               <div class="fw-700" style="font-size:14px">${eq ? esc(eq.nombre) : 'Sin equipo actual'}</div>
               <div style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">
                 <span>${esc(pf.posicion)}</span>
-                ${pf.dorsal ? `<span class="num">· Dorsal #${pf.dorsal}</span>` : ''}
                 ${pf.es_capitan ? '<span class="pill-cap">C · Capitán</span>' : ''}
               </div>
             </div>
@@ -1526,12 +1618,130 @@ async function abrirModalPerfilJugador(jugadorId) {
 }
 
 async function renderTabla() {
-  const subs = ['Tabla', 'Goleadores', 'Fixture', 'Plantillas'];
-  if (!subs.includes(state.tablaSub)) state.tablaSub = 'Tabla';
+  const subs = [
+    { id: 'Tabla', lbl: 'Tabla' },
+    { id: 'Goleadores', lbl: 'Goleadores' },
+    { id: 'Fixture', lbl: 'Fixture' },
+    { id: 'Eliminatoria', lbl: 'Ronda eliminatoria' },
+    { id: 'Plantillas', lbl: 'Plantillas' },
+  ];
+  if (!subs.some((s) => s.id === state.tablaSub)) state.tablaSub = 'Tabla';
   const cupos = Number(state.data.torneo.cupos_clasificacion || 4);
   let body = '';
 
-  if (state.tablaSub === 'Plantillas') {
+  if (state.tablaSub === 'Eliminatoria') {
+    const ko = state.data.eliminatoria || {};
+    const llaves = ko.llaves || {};
+    const proy = ko.proyeccion_top4 || [];
+    const clasif = ko.clasificacion_final || [];
+    const progTxt = `${ko.grupos_finalizados || 0} / ${ko.grupos_total || 15} partidos de grupos finalizados`;
+
+    const renderLlaveCard = (cod, esFinal = false) => {
+      const ll = llaves[cod] || { numero: 0, titulo: cod, hora: '', placeholder_local: 'Por definir', placeholder_visitante: 'Por definir', partido: null };
+      const p = ll.partido;
+      const gId = ll.ganador_id;
+      const penId = p?.ganador_penales_id;
+      const mostrarScore = p && (p.estado === 'En vivo' || p.estado === 'Finalizado');
+
+      let locEq = p ? p.local : null;
+      let visEq = p ? p.visitante : null;
+      let locPh = ll.placeholder_local;
+      let visPh = ll.placeholder_visitante;
+      if (!p && proy.length >= 4 && !ko.grupos_completos) {
+        if (cod === 'SF1') { locPh = `1.º Grupo A (${proy[0].abreviatura} hoy)`; visPh = `4.º Grupo A (${proy[3].abreviatura} hoy)`; }
+        if (cod === 'SF2') { locPh = `2.º Grupo A (${proy[1].abreviatura} hoy)`; visPh = `3.º Grupo A (${proy[2].abreviatura} hoy)`; }
+      }
+
+      const filaEq = (eq, ph, score, esGan, porPen) => `
+        <div class="ko-team ${esGan ? 'is-win' : ''} ${!eq ? 'is-tbd' : ''}">
+          <div class="ko-team-l">
+            ${eq ? escudoSVG(eq) : '<span class="player-dorsal">?</span>'}
+            <span class="ko-team-name">${esc(eq ? eq.nombre : ph)}</span>
+            ${porPen ? '<span class="badge b-gold">Pen.</span>' : ''}
+          </div>
+          <span class="ko-score num">${mostrarScore && score !== null && score !== undefined ? score : '-'}</span>
+        </div>`;
+
+      return `
+        <article class="ko-card ${esFinal ? 'is-final' : ''}">
+          <div class="ko-head">
+            <span class="num">#${ll.numero}</span>
+            <span class="ko-time-pill num">${esc(ll.hora)}</span>
+          </div>
+          <div class="ko-teams">
+            ${filaEq(locEq, locPh, p?.goles_local, gId && locEq && gId === locEq.id, penId && locEq && penId === locEq.id)}
+            ${filaEq(visEq, visPh, p?.goles_visitante, gId && visEq && gId === visEq.id, penId && visEq && penId === visEq.id)}
+          </div>
+          <div class="ko-foot">
+            <span>${p ? badgeEstadoPartido(p) : '<span class="badge b-open">En espera</span>'}</span>
+            ${p && p.estado === 'Abierto'
+              ? `<button type="button" class="btn btn-orange btn-sm" style="min-height:26px;padding:0 9px;font-size:11.5px" data-ko-bet="${p.id}">Apostar ›</button>`
+              : `<span class="num" style="font-size:10.5px">${p ? fmtFechaHora(p.fecha_hora) : 'Tras fase anterior'}</span>`}
+          </div>
+        </article>`;
+    };
+
+    const podLbl = ['1.º Campeón', '2.º Subcampeón', '3.º Tercer puesto', '4.º Cuarto puesto'];
+    body = `
+      <div class="market-banner ${ko.grupos_completos ? '' : 'closed'}">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="badge ${ko.grupos_completos ? 'b-fin' : 'b-open'}" style="text-decoration:none">
+              ${ko.grupos_completos ? 'Fase eliminatoria activa' : 'Esperando cierre de Fecha 5'}
+            </span>
+            <span class="num" style="font-size:12px;color:var(--muted)">${esc(progTxt)}</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">
+            Los partidos 16 y 17 se generan solos al liquidar la Fecha 5, y los partidos 18 y 19 al liquidar ambas semifinales.
+          </div>
+        </div>
+      </div>
+
+      <div class="ko-sym-wrap">
+        <div class="ko-sym-col ko-sym-left">
+          <div class="ko-pill-hdr">SEMIFINAL</div>
+          <div class="ko-arm-wrap ko-arm-left">
+            ${renderLlaveCard('SF1', false)}
+          </div>
+        </div>
+
+        <div class="ko-sym-col ko-sym-mid">
+          <div class="ko-sym-block">
+            <div class="ko-pill-hdr is-main">FINAL</div>
+            ${renderLlaveCard('FIN', true)}
+          </div>
+          <div class="ko-sym-block">
+            <div class="ko-pill-hdr is-main">JUEGO POR EL LUGAR 3</div>
+            ${renderLlaveCard('3P', false)}
+          </div>
+        </div>
+
+        <div class="ko-sym-col ko-sym-right">
+          <div class="ko-pill-hdr">SEMIFINAL</div>
+          <div class="ko-arm-wrap ko-arm-right">
+            ${renderLlaveCard('SF2', false)}
+          </div>
+        </div>
+      </div>
+
+      <section class="card stack" style="gap:10px">
+        <div style="font-weight:800;font-size:14px">Clasificación Fase Final</div>
+        <div class="ko-podium-grid">
+          ${[0, 1, 2, 3].map((idx) => {
+            const item = clasif[idx] || { puesto: idx + 1, equipo: null };
+            const eq = item.equipo;
+            return `
+              <div class="ko-podium-slot ${idx === 0 ? 'p1' : ''}">
+                <span class="num" style="font-size:11px;font-weight:800;color:${idx === 0 ? 'var(--gold)' : 'var(--muted)'}">${podLbl[idx]}</span>
+                <div style="display:flex;align-items:center;gap:7px;min-width:0">
+                  ${eq ? escudoSVG(eq) : '<span class="player-dorsal">–</span>'}
+                  <strong style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${eq ? esc(eq.nombre) : 'Por definir'}</strong>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </section>`;
+  } else if (state.tablaSub === 'Plantillas') {
     try {
       state.plantillasData = await api('/plantillas');
     } catch (ex) {
@@ -1545,11 +1755,6 @@ async function renderTabla() {
     const eqs = pl.equipos || [];
     const libres = pl.agentes_libres || [];
     const movs = pl.movimientos || [];
-
-    // Por defecto abrir el equipo del usuario o el primero para mostrar cómo se ven las filas
-    if (state.plantillasOpen.size === 0 && eqs.length) {
-      state.plantillasOpen.add(pj.equipo_id || eqs[0].id);
-    }
 
     body = `
       <div class="market-banner ${mkt.abierto ? '' : 'closed'}">
@@ -1602,7 +1807,6 @@ async function renderTabla() {
                 ${(eq.jugadores || []).map((j) => `
                   <button type="button" class="player-row" data-open-player="${j.id}">
                     <div class="player-row-left">
-                      <span class="player-dorsal num">${j.dorsal ? '#' + j.dorsal : '–'}</span>
                       <div style="min-width:0">
                         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                           <span class="fw-700" style="font-size:13px">${esc(j.nombre)}</span>
@@ -1633,7 +1837,6 @@ async function renderTabla() {
           ${libres.map((j) => `
             <button type="button" class="player-row" data-open-player="${j.id}">
               <div class="player-row-left">
-                <span class="player-dorsal num">${j.dorsal ? '#' + j.dorsal : '–'}</span>
                 <div style="min-width:0">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                     <span class="fw-700" style="font-size:13px">${esc(j.nombre)}</span>
@@ -1723,6 +1926,11 @@ async function renderTabla() {
             if (p.autogoles_local > 0) gParts.push(`Autogol a favor de ${esc(p.local.abreviatura)}${p.autogoles_local > 1 ? ` (×${p.autogoles_local})` : ''}`);
             if (p.autogoles_visitante > 0) gParts.push(`Autogol a favor de ${esc(p.visitante.abreviatura)}${p.autogoles_visitante > 1 ? ` (×${p.autogoles_visitante})` : ''}`);
             const gTxt = gParts.join(', ');
+            const totalG = (p.goles_local || 0) + (p.goles_visitante || 0);
+            const metaLine = [];
+            if (p.goles_1t_local !== null) metaLine.push(`1T ${p.goles_1t_local}-${p.goles_1t_visitante}`);
+            if (gTxt) metaLine.push(`Goles: ${gTxt}`);
+            else if (p.estado === 'Finalizado' && p.goleadores_no_registrados && totalG > 0) metaLine.push('Goleadores: No registrados');
             return `
               <div style="border-top:1px solid var(--border);padding-top:8px">
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);margin-bottom:4px">
@@ -1734,7 +1942,7 @@ async function renderTabla() {
                   <div class="num fw-700" style="font-size:15px;padding:0 6px">${p.goles_local !== null ? `${p.goles_local} - ${p.goles_visitante}` : 'vs'}</div>
                   <div style="display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;min-width:0"><span class="fw-700" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.visitante.nombre)}</span>${escudoSVG(p.visitante)}</div>
                 </div>
-                ${p.goles_1t_local !== null ? `<div style="font-size:11px;color:var(--muted);margin-top:4px" class="num">1T ${p.goles_1t_local}-${p.goles_1t_visitante}${gTxt ? ` · Goles: ${gTxt}` : ''}</div>` : ''}
+                ${metaLine.length ? `<div style="font-size:11px;color:var(--muted);margin-top:4px" class="num">${metaLine.join(' · ')}</div>` : ''}
               </div>`;
           }).join('')}
         </div>
@@ -1744,11 +1952,24 @@ async function renderTabla() {
   $('#view').innerHTML = `
     <div class="screen-head"><h1 class="screen-title">Tabla y Fixture</h1></div>
     <div class="chips">
-      ${subs.map((s) => `<button type="button" class="chip ${state.tablaSub === s ? 'active' : ''}" data-tsub="${s}">${s}</button>`).join('')}
+      ${subs.map((s) => `<button type="button" class="chip ${state.tablaSub === s.id ? 'active' : ''}" data-tsub="${s.id}">${esc(s.lbl)}</button>`).join('')}
     </div>
     <div class="stack">${body}</div>`;
 
   $$('[data-tsub]').forEach((b) => { b.onclick = () => { state.tablaSub = b.dataset.tsub; renderView(); }; });
+
+  if (state.tablaSub === 'Eliminatoria') {
+    $$('[data-ko-bet]').forEach((b) => {
+      b.onclick = () => {
+        state.activeMatchId = Number(b.dataset.koBet);
+        state.marketTab = 'Populares';
+        state.route = 'partidos';
+        location.hash = '#/partidos';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        renderView();
+      };
+    });
+  }
 
   if (state.tablaSub === 'Plantillas') {
     if ($('#btn-ver-movimientos')) {
@@ -1835,7 +2056,6 @@ async function renderMercado() {
               <div style="min-width:0">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                   <strong style="font-size:13.5px">${esc(c.nombre)}</strong>
-                  ${c.dorsal ? `<span class="num t-muted" style="font-size:11.5px">#${c.dorsal}</span>` : ''}
                   ${c.es_capitan ? '<span class="pill-cap">C</span>' : ''}
                 </div>
                 <div style="font-size:12px;color:var(--muted)">
@@ -1859,7 +2079,7 @@ async function renderMercado() {
           <div class="offer-card">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
               <div>
-                <div class="fw-700" style="font-size:14px">${esc(o.jugador_nombre)} <span class="t-muted" style="font-weight:500;font-size:12px">(${esc(o.jugador_posicion)})</span></div>
+                <div class="fw-700" style="font-size:14px">${esc(o.jugador_nombre)}</div>
                 <div style="font-size:12px;color:var(--muted)">Origen: ${esc(o.equipo_origen_nombre)} · Enviada ${fmtFechaHora(o.creada_en)}</div>
               </div>
               <div style="display:flex;align-items:center;gap:8px">
@@ -2269,11 +2489,22 @@ async function renderTickets() {
 async function renderView() {
   if (!state.data) return;
   renderTopAndNav();
+  if (esRutaHub(state.route)) {
+    await renderHubKchorros();
+    return;
+  }
+  if (esRutaTransfer(state.route)) {
+    if (state.route === 'transfer') await renderTransferHome();
+    else if (state.route === 'clubes') await renderTransferClubes();
+    else if (state.route === 'jugadores') await renderTransferJugadores();
+    else if (state.route === 'jugador') await renderPerfilJugadorPage();
+    else if (state.route === 'mercado') await renderMercadoTransfer();
+    else if (state.route === 'ofertas') await renderOfertasTransfer();
+    return;
+  }
   renderSidebarLeft();
   if (state.route === 'partidos' || state.route === 'envivo') renderPartidos();
   else if (state.route === 'tabla') await renderTabla();
-  else if (state.route === 'mercado') await renderMercado();
-  else if (state.route === 'ofertas') await renderOfertas();
   else if (state.route === 'ranking') renderRanking();
   else if (state.route === 'tickets') await renderTickets();
   else if (state.route === 'admin') await renderAdmin();
@@ -2282,7 +2513,11 @@ async function renderView() {
 
 async function cargarTodo() {
   try {
-    state.data = await api('/estado');
+    const q = state.torneoId ? `?torneo_id=${state.torneoId}` : '';
+    state.data = await api('/estado' + q);
+    if (!state.torneoId && state.data.torneo_actual_id) {
+      state.torneoId = state.data.torneo_actual_id;
+    }
     if (state.data.usuario) {
       state.tickets = await api('/tickets');
     } else {
@@ -2294,15 +2529,15 @@ async function cargarTodo() {
     await renderView();
     renderBetslip();
   } catch (e) {
-    $('#view').innerHTML = `<div class="alert err">No se pudo cargar el torneo: ${esc(e.message)}</div>`;
+    $('#view').innerHTML = `<div class="alert err">No se pudo cargar Kchorros FC: ${esc(e.message)}</div>`;
   }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   $$('[data-svg]').forEach((el) => { el.innerHTML = svgIcon(el.dataset.svg); });
   const syncHash = () => {
-    const h = (location.hash || '#/partidos').replace(/^#\/?/, '').split('?')[0];
-    state.route = h || 'partidos';
+    const h = (location.hash || '#/inicio').replace(/^#\/?/, '').split('?')[0];
+    state.route = h || 'inicio';
     if (state.route === 'envivo') {
       state.matchFilter = 'En vivo';
       state.activeMatchId = null;
@@ -2314,7 +2549,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
   window.addEventListener('hashchange', syncHash);
-  const h0 = (location.hash || '#/partidos').replace(/^#\/?/, '').split('?')[0];
-  state.route = h0 || 'partidos';
+  const h0 = (location.hash || '#/inicio').replace(/^#\/?/, '').split('?')[0];
+  state.route = h0 || 'inicio';
   cargarTodo();
 });

@@ -13,17 +13,35 @@ MARCADORES_EXACTOS_LISTA = (
 )
 
 PESO_POSICION = {
-    "Delantero": 0.36,
+    "Delantero": 0.34,
     "Mediocampista": 0.21,
-    "Defensa": 0.08,
+    "Defensa": 0.09,
     "Arquero": 0.015,
+    "Muy goleador": 0.38,
+    "Goleador": 0.25,
+    "Normal": 0.13,
+}
+
+MULT_NIVEL_GOLEADOR = {
+    "Normal": 1.00,
+    "Goleador": 1.25,
+    "Muy goleador": 1.50,
+}
+
+PISO_NIVEL_GOLEADOR = {
+    "Normal": 0.0,
+    "Goleador": 0.17,
+    "Muy goleador": 0.25,
 }
 
 CUOTA_BASE_POSICION = {
-    "Delantero": 2.20,
-    "Mediocampista": 3.10,
-    "Defensa": 5.50,
-    "Arquero": 18.00,
+    "Delantero": 2.40,
+    "Mediocampista": 3.50,
+    "Defensa": 6.50,
+    "Arquero": 22.00,
+    "Muy goleador": 2.15,
+    "Goleador": 2.85,
+    "Normal": 4.40,
 }
 
 
@@ -59,9 +77,13 @@ def cuota_sugerida_jugador(
     margen: float = 0.07,
     goles_torneo: int = 0,
     pj_equipo: int = 0,
+    nivel_goleador: str = "Normal",
 ) -> float:
-    share = PESO_POSICION.get(posicion, 0.20)
-    lam_base = max(0.03, lam_equipo * share)
+    base_share = PESO_POSICION.get(posicion, 0.20)
+    mult = MULT_NIVEL_GOLEADOR.get(nivel_goleador or "Normal", 1.00)
+    piso = PISO_NIVEL_GOLEADOR.get(nivel_goleador or "Normal", 0.0)
+    share = min(0.58, max(base_share * mult, piso if posicion != "Arquero" else base_share * mult))
+    lam_base = max(0.02, lam_equipo * share)
     if pj_equipo > 0:
         prior_pj = 4.0
         lam_obs = (max(0, int(goles_torneo)) + prior_pj * lam_base) / (pj_equipo + prior_pj)
@@ -144,12 +166,14 @@ def calcular_cuotas_desde_lambdas(
     for j in (jugadores_h or []):
         jid = int(j["id"])
         anotadores[str(jid)] = cuota_sugerida_jugador(
-            j.get("posicion", "Mediocampista"), lam_h, margen + 0.01, g_map.get(jid, 0), pj_h
+            j.get("posicion", "Mediocampista"), lam_h, margen + 0.01, g_map.get(jid, 0), pj_h,
+            nivel_goleador=j.get("nivel_goleador", "Normal"),
         )
     for j in (jugadores_a or []):
         jid = int(j["id"])
         anotadores[str(jid)] = cuota_sugerida_jugador(
-            j.get("posicion", "Mediocampista"), lam_a, margen + 0.01, g_map.get(jid, 0), pj_a
+            j.get("posicion", "Mediocampista"), lam_a, margen + 0.01, g_map.get(jid, 0), pj_a,
+            nivel_goleador=j.get("nivel_goleador", "Normal"),
         )
 
     return {
@@ -241,12 +265,15 @@ def auto_calcular_desde_tabla(
 
     def perfil(eid: int) -> tuple[float, float, float, float, int]:
         st = stats_por_equipo.get(eid)
+        fb = max(-0.25, min(0.25, float((st or {}).get("fuerza_base") or 0.0)))
+        base_atk = base * (1.0 + 0.5 * fb)
+        base_def = base * (1.0 - 0.5 * fb)
         if not st or st["pj"] == 0:
-            return base, base, 1.35, 0.0, 0
+            return base_atk, base_def, 1.35, 0.0, 0
         pj = int(st["pj"])
         k_gol = 5.5
-        atk = (st["gf"] + k_gol * base) / (pj + k_gol)
-        df = (st["gc"] + k_gol * base) / (pj + k_gol)
+        atk = (st["gf"] + k_gol * base_atk) / (pj + k_gol)
+        df = (st["gc"] + k_gol * base_def) / (pj + k_gol)
         ppg = (st["pts"] + 3.5 * 1.35) / (pj + 3.5)
         pos = int(st.get("pos") or ((total_eq + 1) // 2))
         pos_norm = (total_eq + 1 - 2 * pos) / max(1, total_eq - 1)
@@ -256,14 +283,10 @@ def auto_calcular_desde_tabla(
     atk_h, def_h, ppg_h, rank_h, pj_h = perfil(local_id)
     atk_a, def_a, ppg_a, rank_a, pj_a = perfil(visitante_id)
 
-    if pj_h == 0 and pj_a == 0:
-        lam_h = base
-        lam_a = base
-    else:
-        shift = 1.0 + 0.06 * (ppg_h - ppg_a) + 0.04 * (rank_h - rank_a)
-        shift = max(0.80, min(1.25, shift))
-        lam_h = max(0.55, min(3.2, ((atk_h * def_a) / base) * shift))
-        lam_a = max(0.55, min(3.2, ((atk_a * def_h) / base) / shift))
+    shift = 1.0 + 0.06 * (ppg_h - ppg_a) + 0.04 * (rank_h - rank_a)
+    shift = max(0.80, min(1.25, shift))
+    lam_h = max(0.55, min(3.2, ((atk_h * def_a) / base) * shift))
+    lam_a = max(0.55, min(3.2, ((atk_a * def_h) / base) / shift))
 
     return calcular_cuotas_desde_lambdas(
         lam_h, lam_a, jugadores_h, jugadores_a, margen,
@@ -592,7 +615,7 @@ def inferir_primer_gol(g1h: int, g1a: int, gfh: int, gfa: int, preferido: str | 
     if g1h == 0 and g1a > 0:
         return "2"
     # Ambos equipos anotaron en el mismo tiempo que abrió el marcador
-    if preferido in ("1", "2"):
+    if preferido in ("1", "2", "no_registrado"):
         return preferido
     return "1"
 
@@ -607,8 +630,9 @@ def evaluar_pierna(
     goleadores_ids: set[int],
     hubo_autogol: bool = False,
     primer_gol: str | None = None,
+    goleadores_no_registrados: bool = False,
 ) -> str:
-    """Evalúa una selección contra el resultado real. Devuelve 'Ganada' o 'Perdida'."""
+    """Evalúa una selección contra el resultado real. Devuelve 'Ganada', 'Perdida' o 'Anulada'."""
     g2h = gfh - g1h
     g2a = gfa - g1a
     tot = gfh + gfa
@@ -622,6 +646,8 @@ def evaluar_pierna(
     elif mercado == "doble_oportunidad":
         gana = (eleccion == "1X" and gfh >= gfa) or (eleccion == "X2" and gfa >= gfh) or (eleccion == "12" and gfh != gfa)
     elif mercado == "primer_gol":
+        if pg == "no_registrado":
+            return "Anulada"
         gana = eleccion == pg
     elif mercado == "total_goles":
         lo, hi = _rango_goles(eleccion)
@@ -639,7 +665,12 @@ def evaluar_pierna(
         es_par = (tot % 2) == 0
         gana = es_par if eleccion == "par" else (not es_par)
     elif mercado == "autogol":
-        gana = hubo_autogol if eleccion == "si" else (not hubo_autogol)
+        if tot == 0:
+            gana = eleccion == "no"
+        elif goleadores_no_registrados and not hubo_autogol:
+            return "Anulada"
+        else:
+            gana = hubo_autogol if eleccion == "si" else (not hubo_autogol)
     elif mercado == "goles_1t":
         lo, hi = _rango_goles(eleccion)
         gana = lo <= t1 <= hi
@@ -653,8 +684,13 @@ def evaluar_pierna(
         else:
             gana = eleccion == sc
     elif mercado == "anotador":
-        try:
-            gana = int(eleccion) in goleadores_ids
-        except ValueError:
+        if tot == 0:
             gana = False
+        elif goleadores_no_registrados:
+            return "Anulada"
+        else:
+            try:
+                gana = int(eleccion) in goleadores_ids
+            except ValueError:
+                gana = False
     return "Ganada" if gana else "Perdida"
