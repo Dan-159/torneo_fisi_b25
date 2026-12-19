@@ -1,44 +1,52 @@
-/* Kchorros FC · Sistema Visual Editorial Transfermarkt + BetKchorros */
+/* Kchorros FC · Sistema Visual Limpio estilo SaaS (Login único, Selector 2 tarjetas, TransferKchorros con barra lateral) + BetKchorros */
 :root {
-  --kfc-navy: #00193F;
-  --kfc-navy-2: #0B254B;
-  --kfc-navy-3: #143666;
+  --kfc-navy: #0B356B;
+  --kfc-navy-deep: #07264F;
+  --kfc-navy-2: #12427F;
   --kfc-sky: #1D72E8;
-  --kfc-sky-soft: #5CA6FF;
-  --kfc-sky-bg: rgba(29, 114, 232, 0.10);
+  --kfc-sky-soft: #EBF3FE;
+  --kfc-sky-border: #C5DCFA;
   --kfc-orange: #F04E00;
-  --kfc-orange-dark: #D44200;
-  --kfc-canvas: #EEF2F6;
+  --kfc-orange-soft: #FFF2EB;
+  --kfc-canvas: #F5F8FB;
   --kfc-surface: #FFFFFF;
-  --kfc-surface-alt: #F7F9FC;
-  --kfc-border: #D6DFE9;
+  --kfc-surface-alt: #F8FAFC;
+  --kfc-border: #E2E8F0;
+  --kfc-border-strong: #CBD5E1;
   --kfc-ink: #0F172A;
-  --kfc-muted: #4E5E73;
+  --kfc-muted: #5B6B7F;
   --kfc-green: #12804A;
-  --kfc-green-bg: rgba(18, 128, 74, 0.12);
+  --kfc-green-bg: #EAF8F0;
   --kfc-amber: #B45309;
-  --kfc-amber-bg: rgba(245, 158, 11, 0.16);
+  --kfc-amber-bg: #FEF6E7;
+  --kfc-red: #C81E1E;
+  --kfc-red-bg: #FEECEC;
   --font-display: 'Barlow Condensed', 'Inter', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
 [data-theme="dark"] {
-  --kfc-navy: #061329;
-  --kfc-navy-2: #0D1E3A;
-  --kfc-navy-3: #173056;
-  --kfc-sky: #5CA6FF;
-  --kfc-sky-soft: #85BDFF;
-  --kfc-sky-bg: rgba(92, 166, 255, 0.14);
-  --kfc-canvas: #0A1220;
-  --kfc-surface: #111C2E;
-  --kfc-surface-alt: #16243A;
-  --kfc-border: #243651;
+  --kfc-navy: #1E4E8C;
+  --kfc-navy-deep: #09172B;
+  --kfc-navy-2: #143056;
+  --kfc-sky: #60A5FA;
+  --kfc-sky-soft: rgba(96, 165, 250, 0.14);
+  --kfc-sky-border: rgba(96, 165, 250, 0.28);
+  --kfc-orange: #FF6B24;
+  --kfc-orange-soft: rgba(255, 107, 36, 0.14);
+  --kfc-canvas: #0B1220;
+  --kfc-surface: #121D2F;
+  --kfc-surface-alt: #17253B;
+  --kfc-border: #24354F;
+  --kfc-border-strong: #334866;
   --kfc-ink: #F1F5F9;
   --kfc-muted: #98A9C0;
   --kfc-green: #34D399;
   --kfc-green-bg: rgba(52, 211, 153, 0.14);
   --kfc-amber: #FBBF24;
-  --kfc-amber-bg: rgba(251, 191, 36, 0.16);
+  --kfc-amber-bg: rgba(251, 191, 36, 0.15);
+  --kfc-red: #F87171;
+  --kfc-red-bg: rgba(248, 113, 113, 0.14);
 }
 
 body {
@@ -48,13 +56,879 @@ body {
   font-size: 14px;
 }
 
-.num, .tm-val, .tm-tbl td {
+.num, .tm-tbl td, .ts-kpi-num {
   font-variant-numeric: tabular-nums;
 }
 
-/* ================================ Cabecera Unificada (#00193F) */
+/* ================================================================ Visibilidad por modo */
+body.portal-login .kfc-topbar,
+body.portal-login .kfc-subnav,
+body.portal-login .nav-mobile,
+body.portal-login #sidebar-left,
+body.portal-login #sidebar-right,
+body.portal-login #betslip-dock,
+body.portal-login #betslip-bar {
+  display: none !important;
+}
+
+body.portal-selector .kfc-topbar,
+body.portal-selector .kfc-subnav,
+body.portal-selector .nav-mobile,
+body.portal-selector #sidebar-left,
+body.portal-selector #sidebar-right,
+body.portal-selector #betslip-dock,
+body.portal-selector #betslip-bar {
+  display: none !important;
+}
+
+body.portal-transfer .kfc-topbar,
+body.portal-transfer .kfc-subnav,
+body.portal-transfer #sidebar-left,
+body.portal-transfer #sidebar-right,
+body.portal-transfer #betslip-dock,
+body.portal-transfer #betslip-bar {
+  display: none !important;
+}
+
+body.portal-login #app-shell,
+body.portal-selector #app-shell,
+body.portal-transfer #app-shell {
+  display: block;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ================================================================ 1. LOGIN ÚNICO CENTRADO (Estilo TribuSOL) */
+.ts-auth-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(11, 53, 107, 0.06), transparent 55%),
+    var(--kfc-canvas);
+}
+
+.ts-auth-card {
+  width: 100%;
+  max-width: 430px;
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: 18px;
+  padding: 28px 26px 24px;
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.07);
+}
+
+.ts-auth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.ts-brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.ts-brand-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--kfc-navy);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+
+.ts-brand-title {
+  font-weight: 800;
+  font-size: 17px;
+  line-height: 1.1;
+  color: var(--kfc-ink);
+}
+
+.ts-brand-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--kfc-muted);
+  margin-top: 2px;
+}
+
+.ts-pill-green {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--kfc-green-bg);
+  color: var(--kfc-green);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ts-pill-blue {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--kfc-sky-soft);
+  color: var(--kfc-navy);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .ts-pill-blue { color: var(--kfc-sky); }
+
+.ts-pill-amber {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--kfc-amber-bg);
+  color: var(--kfc-amber);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ts-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--kfc-surface-alt);
+  border: 1px solid var(--kfc-border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+  margin-bottom: 18px;
+}
+
+.ts-seg-btn {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--kfc-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease-out, color 160ms ease-out;
+}
+
+.ts-seg-btn.active {
+  background: var(--kfc-surface);
+  color: var(--kfc-navy);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="dark"] .ts-seg-btn.active { color: #FFFFFF; }
+
+.ts-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--kfc-navy);
+  color: #FFFFFF;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease-out, transform 140ms ease-out;
+}
+
+.ts-btn-primary:hover { background: var(--kfc-navy-deep); }
+
+.ts-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--kfc-surface);
+  color: var(--kfc-ink);
+  border: 1px solid var(--kfc-border-strong);
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out;
+}
+
+.ts-btn-outline:hover {
+  background: var(--kfc-surface-alt);
+  border-color: var(--kfc-navy);
+}
+
+.ts-btn-orange {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--kfc-orange);
+  color: #FFFFFF;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease-out;
+}
+
+.ts-btn-orange:hover { background: #D44200; }
+
+.ts-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 14px;
+  font-size: 12px;
+  color: var(--kfc-muted);
+}
+
+.ts-auth-divider::before,
+.ts-auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--kfc-border);
+}
+
+.ts-auth-foot {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--kfc-muted);
+  text-align: center;
+}
+
+/* ================================================================ 2. SELECTOR DE PORTALES (2 TARJETAS) */
+.ts-sel-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--kfc-canvas);
+}
+
+.ts-sel-bar {
+  background: var(--kfc-surface);
+  border-bottom: 1px solid var(--kfc-border);
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ts-sel-main {
+  flex: 1;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 40px 20px 56px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ts-sel-h1 {
+  font-size: clamp(1.7rem, 3.2vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin: 0 0 6px;
+  color: var(--kfc-ink);
+}
+
+.ts-sel-sub {
+  margin: 0 0 28px;
+  font-size: 14.5px;
+  color: var(--kfc-muted);
+}
+
+.ts-portal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.ts-portal-card {
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: 16px;
+  padding: 26px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease-out, box-shadow 180ms ease-out;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.ts-portal-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--kfc-navy);
+}
+
+.ts-portal-card.bet::before {
+  background: var(--kfc-orange);
+}
+
+.ts-portal-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--kfc-navy);
+  box-shadow: 0 14px 32px rgba(11, 53, 107, 0.10);
+}
+
+.ts-portal-card.bet:hover {
+  border-color: var(--kfc-orange);
+  box-shadow: 0 14px 32px rgba(240, 78, 0, 0.10);
+}
+
+.ts-portal-title {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 800;
+  margin: 0 0 6px;
+  line-height: 1;
+  color: var(--kfc-ink);
+}
+
+.ts-portal-desc {
+  margin: 0;
+  font-size: 14px;
+  color: var(--kfc-muted);
+  line-height: 1.5;
+}
+
+.ts-portal-meta {
+  background: var(--kfc-surface-alt);
+  border: 1px solid var(--kfc-border);
+  border-radius: 11px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ================================================================ 3. TRANSFERKCHORROS SHELL (Barra lateral izquierda estilo TribuSOL) */
+.ts-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--kfc-canvas);
+}
+
+.ts-sidebar {
+  background: var(--kfc-surface);
+  border-right: 1px solid var(--kfc-border);
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 14px 14px;
+  overflow-y: auto;
+  z-index: 40;
+}
+
+.ts-side-top {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ts-side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ts-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--kfc-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.ts-nav-item:hover {
+  background: var(--kfc-surface-alt);
+  color: var(--kfc-ink);
+}
+
+.ts-nav-item.active {
+  background: var(--kfc-sky-soft);
+  color: var(--kfc-navy);
+  font-weight: 700;
+}
+
+[data-theme="dark"] .ts-nav-item.active { color: var(--kfc-sky); }
+
+.ts-nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--kfc-navy);
+}
+
+[data-theme="dark"] .ts-nav-item.active::before { background: var(--kfc-sky); }
+
+.ts-nav-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ts-nav-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--kfc-surface-alt);
+  border: 1px solid var(--kfc-border);
+  color: var(--kfc-muted);
+}
+
+.ts-nav-count.alert {
+  background: var(--kfc-navy);
+  border-color: var(--kfc-navy);
+  color: #FFFFFF;
+}
+
+.ts-side-foot {
+  border-top: 1px solid var(--kfc-border);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ts-session-box {
+  background: var(--kfc-surface-alt);
+  border: 1px solid var(--kfc-border);
+  border-radius: 12px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ts-main {
+  min-width: 0;
+  padding: 24px 28px 64px;
+  max-width: 1220px;
+  width: 100%;
+}
+
+/* Cabecera de módulo estilo TribuSOL */
+.ts-mod-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.ts-mod-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ts-mod-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  color: var(--kfc-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .ts-mod-ic { color: var(--kfc-sky); }
+
+.ts-mod-h1 {
+  font-size: 22px;
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: -0.02em;
+  color: var(--kfc-ink);
+}
+
+.ts-mod-sub {
+  font-size: 13px;
+  color: var(--kfc-muted);
+  margin: 2px 0 0;
+}
+
+/* Tarjetas KPI */
+.ts-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.ts-kpi {
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: 14px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ts-kpi.warm {
+  background: var(--kfc-amber-bg);
+  border-color: rgba(180, 83, 9, 0.22);
+}
+
+.ts-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--kfc-muted);
+}
+
+.ts-kpi-num {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--kfc-ink);
+  line-height: 1.1;
+}
+
+.ts-kpi-sub {
+  font-size: 12px;
+  color: var(--kfc-muted);
+}
+
+/* Paneles y Tablas limpias */
+.ts-panel {
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+
+.ts-panel-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--kfc-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ts-panel-title {
+  font-size: 15px;
+  font-weight: 800;
+  margin: 0;
+  color: var(--kfc-ink);
+}
+
+.ts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.ts-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ts-pill-tab {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--kfc-border);
+  background: var(--kfc-surface);
+  color: var(--kfc-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+}
+
+.ts-pill-tab:hover {
+  border-color: var(--kfc-navy);
+  color: var(--kfc-ink);
+}
+
+.ts-pill-tab.active {
+  background: var(--kfc-navy);
+  border-color: var(--kfc-navy);
+  color: #FFFFFF;
+}
+
+/* Clubes strip */
+.tm-clubs-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px;
+}
+
+.tm-club-tile {
+  background: var(--kfc-surface-alt);
+  border: 1px solid var(--kfc-border);
+  border-radius: 12px;
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 7px;
+  cursor: pointer;
+  color: var(--kfc-ink);
+  transition: transform 150ms ease-out, border-color 150ms ease-out;
+}
+
+.tm-club-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--kfc-navy);
+}
+
+.tm-club-name {
+  font-weight: 700;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+
+.tm-club-meta {
+  font-size: 12px;
+  color: var(--kfc-muted);
+}
+
+/* Tablas TransferKchorros */
+.tm-tbl-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.tm-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.tm-tbl th {
+  text-align: left;
+  padding: 11px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--kfc-muted);
+  background: var(--kfc-surface-alt);
+  border-bottom: 1px solid var(--kfc-border);
+  white-space: nowrap;
+}
+
+.tm-tbl td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--kfc-border);
+  vertical-align: middle;
+}
+
+.tm-tbl tbody tr:last-child td { border-bottom: 0; }
+
+.tm-tbl tbody tr.clickable {
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
+}
+
+.tm-tbl tbody tr.clickable:hover {
+  background: var(--kfc-sky-soft);
+}
+
+.tm-player-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 185px;
+}
+
+.tm-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--kfc-navy);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.tm-val-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--kfc-sky-soft);
+  color: var(--kfc-navy);
+  border: 1px solid var(--kfc-sky-border);
+  font-weight: 800;
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .tm-val-pill { color: var(--kfc-sky); }
+
+.tm-val-pill.solid {
+  background: var(--kfc-navy);
+  border-color: var(--kfc-navy);
+  color: #FFFFFF;
+}
+
+/* Bandeja dividida estilo Buzón SOL para Ofertas y Avisos */
+.ts-inbox-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.ts-inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ts-inbox-row {
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: 12px;
+  padding: 13px 15px;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+
+.ts-inbox-row:hover { border-color: var(--kfc-navy); }
+
+.ts-inbox-row.active {
+  border-color: var(--kfc-navy);
+  background: var(--kfc-sky-soft);
+}
+
+.ts-inbox-detail {
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: 14px;
+  padding: 22px 20px;
+  min-height: 300px;
+  position: sticky;
+  top: 20px;
+}
+
+/* Perfil de Jugador limpio */
+.ts-profile-banner {
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: 16px;
+  padding: 22px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.ts-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+
+/* Cabecera móvil para TransferKchorros */
+.ts-mob-bar {
+  display: none;
+  background: var(--kfc-surface);
+  border-bottom: 1px solid var(--kfc-border);
+  padding: 10px 14px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 45;
+}
+
+.ts-drawer-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  z-index: 80;
+}
+
+.ts-drawer-backdrop.open { display: block; }
+@media (min-width: 901px) { .ts-drawer-backdrop { display: none !important; } }
+
+/* ================================================================ 4. BETKCHORROS TOPBAR (conserva su layout 3 columnas) */
 .kfc-topbar {
-  background: var(--kfc-navy) !important;
+  background: #00193F !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.10);
   height: 60px;
   position: sticky;
@@ -94,25 +968,19 @@ body {
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 15px;
-  letter-spacing: 0.04em;
 }
 
 .kfc-wordmark {
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 24px;
-  letter-spacing: -0.01em;
   color: #FFFFFF;
   line-height: 1;
 }
 
 .kfc-wordmark-sub {
-  color: #5CA6FF;
-  margin-left: 3px;
-}
-
-body.portal-bet .kfc-wordmark-sub {
   color: #FF7A33;
+  margin-left: 3px;
 }
 
 .kfc-switcher {
@@ -127,10 +995,7 @@ body.portal-bet .kfc-wordmark-sub {
 }
 
 .kfc-sw-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 13px;
+  padding: 6px 12px;
   border-radius: 6px;
   color: rgba(255, 255, 255, 0.78);
   font-size: 13px;
@@ -138,18 +1003,7 @@ body.portal-bet .kfc-wordmark-sub {
   background: transparent;
   border: 0;
   cursor: pointer;
-  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms cubic-bezier(0.22, 1, 0.36, 1);
   white-space: nowrap;
-}
-
-.kfc-sw-btn:hover {
-  color: #FFFFFF;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.kfc-sw-btn.active-transfer {
-  background: #1D72E8;
-  color: #FFFFFF;
 }
 
 .kfc-sw-btn.active-bet {
@@ -171,7 +1025,6 @@ body.portal-bet .kfc-wordmark-sub {
   border-radius: 8px;
   padding: 0 10px;
   height: 36px;
-  line-height: 34px;
   font-size: 12.5px;
   font-weight: 600;
   max-width: 215px;
@@ -181,10 +1034,7 @@ body.portal-bet .kfc-wordmark-sub {
   cursor: pointer;
 }
 
-.kfc-torneo-select option {
-  color: #0F172A;
-  background: #FFFFFF;
-}
+.kfc-torneo-select option { color: #0F172A; background: #FFFFFF; }
 
 .kfc-role-pill {
   display: inline-flex;
@@ -200,13 +1050,7 @@ body.portal-bet .kfc-wordmark-sub {
   white-space: nowrap;
 }
 
-.kfc-role-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 99px;
-  background: #5CA6FF;
-}
-
+.kfc-role-dot { width: 7px; height: 7px; border-radius: 99px; background: #5CA6FF; }
 .kfc-role-dot.admin { background: #F59E0B; }
 .kfc-role-dot.capitan { background: #34D399; }
 
@@ -216,19 +1060,9 @@ body.portal-bet .kfc-wordmark-sub {
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
 }
 
-/* ================================ Subbarra de Navegación del Portal */
 .kfc-subnav {
-  background: var(--kfc-navy-2);
-  border-bottom: 2px solid var(--kfc-sky);
-  display: block;
-}
-
-body.portal-bet .kfc-subnav {
-  border-bottom-color: var(--kfc-orange);
-}
-
-body.portal-hub .kfc-subnav {
-  display: none;
+  background: #0B254B;
+  border-bottom: 2px solid #F04E00;
 }
 
 .kfc-subnav-in {
@@ -255,572 +1089,53 @@ body.portal-hub .kfc-subnav {
   text-decoration: none;
   border-bottom: 3px solid transparent;
   white-space: nowrap;
-  transition: color 160ms ease-out, border-color 160ms ease-out;
-}
-
-.kfc-sub-link:hover {
-  color: #FFFFFF;
 }
 
 .kfc-sub-link.active {
   color: #FFFFFF;
-  border-bottom-color: #5CA6FF;
-}
-
-body.portal-bet .kfc-sub-link.active {
   border-bottom-color: #FF7A33;
 }
 
-/* ================================ Layout Adaptable por Portal */
-body.portal-hub #app-shell,
-body.portal-transfer #app-shell {
-  display: block;
-  max-width: 1360px;
-  margin: 0 auto;
-  padding: 20px 16px 88px;
-}
+.bt-side-count { white-space: nowrap; flex-shrink: 0; }
 
-body.portal-hub #sidebar-left,
-body.portal-hub #sidebar-right,
-body.portal-transfer #sidebar-left,
-body.portal-transfer #sidebar-right {
-  display: none !important;
-}
+body.portal-transfer .nav-m-btn.active { color: var(--kfc-navy) !important; }
+[data-theme="dark"] body.portal-transfer .nav-m-btn.active { color: var(--kfc-sky) !important; }
 
-body.portal-hub #betslip-dock,
-body.portal-hub #betslip-bar,
-body.portal-transfer #betslip-dock,
-body.portal-transfer #betslip-bar {
-  display: none !important;
-}
-
-/* ================================ Pantalla 0: Gateway Kchorros FC Base 25 FISI */
-.hub-stage {
-  background: linear-gradient(155deg, #00193F 0%, #0A254E 55%, #0F172A 100%);
-  border-radius: 18px;
-  padding: 36px 32px;
-  color: #FFFFFF;
-  border: 1px solid rgba(92, 166, 255, 0.22);
-  box-shadow: 0 20px 50px rgba(0, 15, 40, 0.22);
-}
-
-.hub-top {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-  margin-bottom: 26px;
-}
-
-.hub-h1 {
-  font-family: var(--font-display);
-  font-size: clamp(2.4rem, 5vw, 3.8rem);
-  font-weight: 800;
-  line-height: 0.96;
-  letter-spacing: -0.02em;
-  margin: 0;
-  color: #FFFFFF;
-}
-
-.hub-sub {
-  margin: 10px 0 0;
-  color: rgba(255, 255, 255, 0.80);
-  font-size: 15px;
-  max-width: 56ch;
-}
-
-.hub-auth-bar {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 12px;
-  padding: 14px 18px;
-  margin-bottom: 26px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.hub-auth-inline {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  flex: 1;
-}
-
-.hub-auth-inp {
-  background: rgba(0, 14, 38, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.20);
-  border-radius: 8px;
-  color: #FFFFFF;
-  padding: 9px 12px;
-  font-size: 13.5px;
-  min-width: 200px;
-  flex: 1;
-}
-
-.hub-auth-inp::placeholder { color: rgba(255, 255, 255, 0.50); }
-
-.hub-cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-
-.hub-portal-card {
-  position: relative;
-  border-radius: 16px;
-  padding: 28px 26px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 20px;
-  cursor: pointer;
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  overflow: hidden;
-  text-align: left;
-  color: #FFFFFF;
-}
-
-.hub-portal-card:hover {
-  transform: translateY(-3px);
-}
-
-.hub-card-transfer {
-  background:
-    radial-gradient(circle at 88% 20%, rgba(92, 166, 255, 0.24), transparent 55%),
-    linear-gradient(160deg, #07204A 0%, #0E336B 100%);
-  border-color: rgba(92, 166, 255, 0.45);
-}
-
-.hub-card-transfer:hover { border-color: #5CA6FF; }
-
-.hub-card-bet {
-  background:
-    radial-gradient(circle at 88% 20%, rgba(240, 78, 0, 0.28), transparent 55%),
-    linear-gradient(160deg, #161E2E 0%, #261C1B 100%);
-  border-color: rgba(240, 78, 0, 0.50);
-}
-
-.hub-card-bet:hover { border-color: #FF7A33; }
-
-.hub-card-title {
-  font-family: var(--font-display);
-  font-size: 36px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  line-height: 1;
-  margin: 0 0 8px;
-}
-
-.hub-card-desc {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.82);
-  font-size: 14.5px;
-  line-height: 1.45;
-  max-width: 44ch;
-}
-
-.hub-preview-box {
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.hub-cta-transfer {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: #1D72E8;
-  color: #FFFFFF;
-  font-weight: 700;
-  font-size: 14px;
-  padding: 11px 18px;
-  border-radius: 9px;
-  border: 0;
-  align-self: flex-start;
-}
-
-.hub-cta-bet {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: #F04E00;
-  color: #FFFFFF;
-  font-weight: 700;
-  font-size: 14px;
-  padding: 11px 18px;
-  border-radius: 9px;
-  border: 0;
-  align-self: flex-start;
-}
-
-/* ================================ TransferKchorros Editorial Layout (Estilo Transfermarkt) */
-.tm-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 20px;
-  align-items: start;
-}
-
-.tm-main, .tm-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-}
-
-.tm-box {
-  background: var(--kfc-surface);
-  border: 1px solid var(--kfc-border);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.tm-box-hdr {
-  background: var(--kfc-navy);
-  color: #FFFFFF;
-  padding: 11px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.tm-box-title {
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  margin: 0;
-  line-height: 1.1;
-}
-
-.tm-box-link {
-  background: transparent;
-  border: 0;
-  color: #85BDFF;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-}
-
-.tm-box-link:hover { color: #FFFFFF; }
-
-.tm-box-body {
-  padding: 14px 16px;
-}
-
-/* Tira de Clubes */
-.tm-clubs-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-  padding: 14px;
-}
-
-.tm-club-tile {
-  background: var(--kfc-surface-alt);
-  border: 1px solid var(--kfc-border);
-  border-radius: 9px;
-  padding: 12px 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 6px;
-  cursor: pointer;
-  color: var(--kfc-ink);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease-out;
-}
-
-.tm-club-tile:hover {
-  transform: translateY(-2px);
-  border-color: var(--kfc-sky);
-}
-
-.tm-club-name {
-  font-weight: 800;
-  font-size: 12.5px;
-  line-height: 1.2;
-}
-
-.tm-club-meta {
-  font-size: 12px;
-  color: var(--kfc-muted);
-}
-
-/* Tablas Transfermarkt */
-.tm-tbl-wrap {
-  width: 100%;
-  overflow-x: auto;
-}
-
-.tm-tbl {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13.5px;
-}
-
-.tm-tbl th {
-  text-align: left;
-  padding: 10px 12px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--kfc-muted);
-  background: var(--kfc-surface-alt);
-  border-bottom: 1px solid var(--kfc-border);
-  white-space: nowrap;
-}
-
-.tm-tbl td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--kfc-border);
-  vertical-align: middle;
-}
-
-.tm-tbl tbody tr:last-child td { border-bottom: 0; }
-
-.tm-tbl tbody tr.clickable {
-  cursor: pointer;
-  transition: background-color 140ms ease-out;
-}
-
-.tm-tbl tbody tr.clickable:hover {
-  background: var(--kfc-sky-bg);
-}
-
-.tm-player-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 180px;
-}
-
-.tm-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: linear-gradient(145deg, var(--kfc-navy-2), var(--kfc-navy-3));
-  color: #FFFFFF;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 15px;
-  flex-shrink: 0;
-  border: 1.5px solid var(--kfc-border);
-}
-
-.tm-val-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  background: var(--kfc-navy);
-  color: #FFFFFF;
-  font-weight: 800;
-  font-size: 13px;
-  padding: 5px 11px;
-  border-radius: 6px;
-  white-space: nowrap;
-}
-
-.tm-val-pill.sky {
-  background: #1D72E8;
-}
-
-.tm-status {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 9px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.tm-status.done { background: var(--kfc-green-bg); color: var(--kfc-green); }
-.tm-status.pending { background: var(--kfc-amber-bg); color: var(--kfc-amber); }
-.tm-status.club { background: var(--kfc-sky-bg); color: var(--kfc-sky); }
-
-/* Perfil de Jugador (Hero Azul Marino Transfermarkt) */
-.tm-profile-hero {
-  background: linear-gradient(135deg, #00193F 0%, #0E2F63 100%);
-  color: #FFFFFF;
-  border-radius: 12px;
-  padding: 24px 26px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.tm-profile-left {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  min-width: 0;
-}
-
-.tm-avatar-lg {
-  width: 76px;
-  height: 76px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  border: 2.5px solid #5CA6FF;
-  color: #FFFFFF;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 32px;
-  flex-shrink: 0;
-}
-
-.tm-profile-name {
-  font-family: var(--font-display);
-  font-size: clamp(2rem, 4vw, 2.8rem);
-  font-weight: 800;
-  margin: 0;
-  line-height: 1;
-}
-
-.tm-mv-card {
-  background: #1D72E8;
-  color: #FFFFFF;
-  border-radius: 10px;
-  padding: 14px 22px;
-  text-align: center;
-  min-width: 165px;
-}
-
-.tm-mv-label {
-  font-size: 12px;
-  opacity: 0.90;
-  font-weight: 600;
-}
-
-.tm-mv-num {
-  font-family: var(--font-display);
-  font-size: 34px;
-  font-weight: 800;
-  line-height: 1.05;
-}
-
-/* Barra de filtros / búsqueda TransferKchorros */
-.tm-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  background: var(--kfc-surface-alt);
-  border-bottom: 1px solid var(--kfc-border);
-}
-
-.tm-filter-bar .input,
-.tm-filter-bar .select {
-  min-height: 38px;
-  font-size: 13.5px;
-}
-
-/* Botones TransferKchorros */
-.btn-navy {
-  background: var(--kfc-navy);
-  color: #FFFFFF;
-  border: 1px solid transparent;
-}
-.btn-navy:hover { background: var(--kfc-navy-3); }
-
-.btn-sky {
-  background: #1D72E8;
-  color: #FFFFFF;
-  border: 1px solid transparent;
-}
-.btn-sky:hover { background: #155CC0; }
-
-/* Tarjeta Acceso Rápido BetKchorros en Right Rail */
-.tm-bet-card {
-  background: linear-gradient(155deg, #0D1B32 0%, #1F191C 100%);
-  color: #FFFFFF;
-  border-radius: 10px;
-  border: 1px solid rgba(240, 78, 0, 0.45);
-  overflow: hidden;
-}
-
-.tm-bet-odds {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 12px 0;
-}
-
-.tm-bet-odd-pill {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 7px;
-  padding: 7px 6px;
-  display: flex;
-  justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.bt-side-count {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-body.portal-hub .nav-mobile {
-  display: none !important;
-}
-
-body.portal-transfer .nav-m-btn.active {
-  color: var(--kfc-sky) !important;
-}
-
-/* Responsive Móvil y Tablet */
-@media (max-width: 1024px) {
-  .tm-grid { grid-template-columns: 1fr; }
+/* ================================================================ Responsive */
+@media (max-width: 1120px) {
+  .ts-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tm-clubs-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ts-inbox-grid, .ts-profile-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 900px) {
+  .ts-shell { display: block; }
+  .ts-mob-bar { display: flex; }
+  .ts-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 268px;
+    transform: translateX(-100%);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 90;
+    padding-bottom: 20px;
+  }
+  .ts-sidebar.open { transform: translateX(0); }
+  .ts-main { padding: 16px 14px 86px; }
 }
 
 @media (max-width: 720px) {
+  .ts-portal-grid { grid-template-columns: 1fr; }
+  .tm-clubs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kfc-topbar { height: 54px; }
-  .kfc-topbar-in { padding: 0 10px; gap: 6px; max-width: 100%; overflow: hidden; }
+  .kfc-topbar-in { padding: 0 10px; gap: 6px; }
   .kfc-crest { width: 28px; height: 28px; font-size: 12px; }
   .kfc-wordmark { font-size: 17px; }
-  .kfc-switcher { display: none; }
-  .kfc-torneo-wrap { display: none; }
-  .kfc-role-pill { display: none; }
-  #btn-open-reg { display: none; }
-  .kfc-top-tools { gap: 6px; flex-shrink: 0; }
-  .hub-stage { padding: 20px 14px; }
-  .hub-auth-inline { flex-direction: column; align-items: stretch; }
-  .hub-auth-inp { min-width: 0; width: 100%; }
-  .hub-cards { grid-template-columns: 1fr; }
-  .tm-clubs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tm-profile-hero { padding: 18px 16px; }
+  .kfc-switcher, .kfc-torneo-wrap, .kfc-role-pill, #btn-open-reg { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kfc-sw-btn, .hub-portal-card, .tm-club-tile, .tm-tbl tbody tr.clickable {
-    transition: none;
-  }
+  .ts-portal-card, .ts-sidebar, .tm-club-tile, .tm-tbl tbody tr.clickable { transition: none; }
 }

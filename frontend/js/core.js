@@ -44,6 +44,11 @@ const SVG_PATHS = {
   undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 
 function svgIcon(name, cls = 'ic') {
@@ -75,7 +80,12 @@ function escudoSVG(equipo, grande = false) {
 }
 
 const state = {
-  route: 'inicio',
+  route: 'login',
+  guestMode: (() => { try { return sessionStorage.getItem('kfc_guest') === '1'; } catch { return false; } })(),
+  transferDrawerOpen: false,
+  inboxFilter: 'Todas',
+  inboxQuery: '',
+  inboxSelectedKey: null,
   torneoId: null,
   transferData: null,
   clubFilter: null,
@@ -90,6 +100,7 @@ const state = {
   tablaSub: 'Tabla',
   ticketFilter: 'Pendientes',
   adminSub: 'Torneo',
+  transferAdminSub: 'Fichajes',
   adminMatchId: null,
   expanded: new Set(),
   // Plantillas, Mercado de Fichajes y Ofertas
@@ -465,6 +476,9 @@ function abrirModalAuth(modoInicial = 'login') {
         err.classList.add('hidden');
         try {
           await api('/auth/login', { method: 'POST', body: { correo: f.correo.value, clave: f.clave.value } });
+          state.guestMode = false;
+          try { sessionStorage.removeItem('kfc_guest'); } catch {}
+          if (state.route === 'login') { state.route = 'selector'; location.hash = '#/selector'; }
           m.close();
           toast('Sesión iniciada');
           await cargarTodo();
@@ -495,6 +509,9 @@ function abrirModalAuth(modoInicial = 'login') {
         err.classList.add('hidden');
         try {
           await api('/auth/verificar-registro', { method: 'POST', body: { correo: correoPend, codigo: f.codigo.value } });
+          state.guestMode = false;
+          try { sessionStorage.removeItem('kfc_guest'); } catch {}
+          if (state.route === 'login') { state.route = 'selector'; location.hash = '#/selector'; }
           m.close();
           toast('¡Cuenta verificada y saldo acreditado!');
           await cargarTodo();

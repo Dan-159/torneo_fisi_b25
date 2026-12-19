@@ -35,27 +35,31 @@ function renderTopAndNav() {
   const u = d.usuario;
   const esAdmin = u?.rol === 'admin';
   const pj = d.perfil_jugador || {};
-  const enHub = esRutaHub(state.route);
-  const enTransfer = esRutaTransfer(state.route);
-  const enBet = !enHub && !enTransfer;
+  const tieneAcceso = Boolean(u || state.guestMode);
+  const enLogin = !tieneAcceso || (esRutaLogin(state.route) && !u);
+  const enSelector = !enLogin && esRutaSelector(state.route);
+  const enTransfer = !enLogin && !enSelector && esRutaTransfer(state.route);
+  const enBet = !enLogin && !enSelector && !enTransfer;
 
-  document.body.classList.toggle('portal-hub', enHub);
+  document.body.classList.toggle('portal-login', enLogin);
+  document.body.classList.toggle('portal-selector', enSelector);
   document.body.classList.toggle('portal-transfer', enTransfer);
   document.body.classList.toggle('portal-bet', enBet);
+
+  if (enLogin || enSelector) return;
 
   const wm = $('#brand-wordmark');
   if (wm) {
     if (enTransfer) wm.innerHTML = 'TRANSFER<span class="kfc-wordmark-sub">KCHORROS</span>';
-    else if (enBet) wm.innerHTML = 'BET<span class="kfc-wordmark-sub">KCHORROS</span>';
-    else wm.innerHTML = 'KCHORROS<span class="kfc-wordmark-sub">FC</span>';
+    else wm.innerHTML = 'BET<span class="kfc-wordmark-sub">KCHORROS</span>';
   }
 
   const brand = $('#brand-home');
   if (brand) {
     brand.onclick = () => {
       state.activeMatchId = null;
-      state.route = 'inicio';
-      location.hash = '#/inicio';
+      state.route = 'selector';
+      location.hash = '#/selector';
       renderView();
     };
   }
@@ -119,20 +123,11 @@ function renderTopAndNav() {
       location.hash = `#/${state.route}`;
       renderView();
     };
-    $('#btn-logout').onclick = async () => {
-      await api('/auth/logout', { method: 'POST' });
-      state.slip = [];
-      state.mercadoData = null;
-      state.ofertasData = null;
-      state.transferData = null;
-      toast('Sesión cerrada');
-      await cargarTodo();
-    };
+    $('#btn-logout').onclick = salirAlLogin;
   } else {
     $('#top-user').innerHTML = `
-      <button type="button" id="btn-open-reg" class="bt-top-btn-outline">Registro</button>
+      <span class="kfc-role-pill">Invitado</span>
       <button type="button" id="btn-open-login" class="bt-top-btn-green">Ingresar</button>`;
-    $('#btn-open-reg').onclick = () => abrirModalAuth('registro');
     $('#btn-open-login').onclick = () => abrirModalAuth('login');
   }
 
@@ -140,23 +135,21 @@ function renderTopAndNav() {
 
   if (enTransfer) {
     const tRoutes = [
-      { id: 'transfer', label: 'Inicio', mob: 'Inicio', ic: 'trophy' },
-      { id: 'clubes', label: 'Clubes y Plantillas', mob: 'Clubes', ic: 'users' },
-      { id: 'jugadores', label: 'Jugadores', mob: 'Jugadores', ic: 'user' },
+      { id: 'transfer', label: 'Inicio', mob: 'Inicio', ic: 'home' },
+      { id: 'clubes', label: 'Clubes', mob: 'Clubes', ic: 'shield' },
+      { id: 'jugadores', label: 'Jugadores', mob: 'Jugadores', ic: 'users' },
     ];
-    if (pj.es_capitan || esAdmin) {
-      tRoutes.push({ id: 'mercado', label: pj.ofertas_club_pendientes > 0 ? `Mercado (${pj.ofertas_club_pendientes})` : 'Mercado de Fichajes', mob: 'Mercado', ic: 'swap' });
+    if (u && (pj.es_capitan || esAdmin)) {
+      tRoutes.push({ id: 'mercado', label: 'Mercado', mob: 'Mercado', ic: 'swap' });
     }
     if (u) {
-      tRoutes.push({ id: 'ofertas', label: pj.ofertas_pendientes > 0 ? `Mis Ofertas (${pj.ofertas_pendientes})` : 'Mis Ofertas', mob: 'Ofertas', ic: 'bell' });
+      tRoutes.push({ id: 'ofertas', label: 'Ofertas', mob: 'Ofertas', ic: 'mail' });
     }
-    if (esAdmin) tRoutes.push({ id: 'admin', label: 'Admin', mob: 'Admin', ic: 'settings' });
-
-    $('#nav-desktop').innerHTML = `<div class="kfc-subnav-in">${tRoutes.map((r) => `
-      <a href="#/${r.id}" class="kfc-sub-link ${state.route === r.id || (r.id === 'jugadores' && state.route === 'jugador') ? 'active' : ''}" data-nav-id="${r.id}">${esc(r.label)}</a>`).join('')}
-      <a href="#/partidos" class="kfc-sub-link" style="margin-left:auto;color:#FF9A62" data-nav-id="partidos">Ir a BetKchorros ›</a></div>`;
+    if (esAdmin) {
+      tRoutes.push({ id: 'admin-transfer', label: 'Admin', mob: 'Admin', ic: 'settings' });
+    }
     $('#nav-mobile').innerHTML = tRoutes.slice(0, 5).map((r) => `
-      <a href="#/${r.id}" class="nav-m-btn ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
+      <a href="#/${r.id}" class="nav-m-btn ${state.route === r.id || (r.id === 'jugadores' && state.route === 'jugador') ? 'active' : ''}" data-nav-id="${r.id}">
         <span class="nav-ic-wrap">${svgIcon(r.ic)}</span>
         <span>${esc(r.mob)}</span>
       </a>`).join('');
@@ -167,7 +160,7 @@ function renderTopAndNav() {
         <span>${r.label}</span>
         ${r.id === 'tickets' && abiertasCnt > 0 ? `<span class="nav-d-open-badge num" title="${abiertasCnt} ticket(s) abierto(s)">${abiertasCnt}</span>` : ''}
       </a>`).join('')}
-      <a href="#/transfer" class="kfc-sub-link" style="margin-left:auto;color:#85BDFF">Ir a TransferKchorros ›</a></div>`;
+      <a href="#/transfer" class="kfc-sub-link" style="margin-left:auto;color:#85BDFF" data-nav-id="transfer">Ir a TransferKchorros ›</a></div>`;
 
     $('#nav-mobile').innerHTML = routes.filter((r) => r.id !== 'envivo').map((r) => `
       <a href="#/${r.id}" class="nav-m-btn ${state.route === r.id ? 'active' : ''}" data-nav-id="${r.id}">
@@ -2488,9 +2481,26 @@ async function renderTickets() {
 /* ================================================================ ROUTER & ARRANQUE */
 async function renderView() {
   if (!state.data) return;
+  const u = state.data.usuario;
+  if (!u && !state.guestMode) {
+    state.route = 'login';
+    renderTopAndNav();
+    renderLoginGate();
+    return;
+  }
+  if (esRutaLogin(state.route)) {
+    if (u) {
+      state.route = 'selector';
+      location.hash = '#/selector';
+    } else {
+      renderTopAndNav();
+      renderLoginGate();
+      return;
+    }
+  }
   renderTopAndNav();
-  if (esRutaHub(state.route)) {
-    await renderHubKchorros();
+  if (esRutaSelector(state.route)) {
+    await renderPortalSelector();
     return;
   }
   if (esRutaTransfer(state.route)) {
@@ -2500,6 +2510,7 @@ async function renderView() {
     else if (state.route === 'jugador') await renderPerfilJugadorPage();
     else if (state.route === 'mercado') await renderMercadoTransfer();
     else if (state.route === 'ofertas') await renderOfertasTransfer();
+    else if (state.route === 'admin-transfer') await renderAdminTransfer();
     return;
   }
   renderSidebarLeft();
@@ -2519,11 +2530,12 @@ async function cargarTodo() {
       state.torneoId = state.data.torneo_actual_id;
     }
     if (state.data.usuario) {
+      state.guestMode = false;
       state.tickets = await api('/tickets');
     } else {
       state.tickets = [];
     }
-    if (state.data.usuario?.rol === 'admin' && state.route === 'admin') {
+    if (state.data.usuario?.rol === 'admin' && (state.route === 'admin' || state.route === 'admin-transfer')) {
       state.adminData = await api('/admin/resumen');
     }
     await renderView();
@@ -2536,20 +2548,21 @@ async function cargarTodo() {
 document.addEventListener('DOMContentLoaded', () => {
   $$('[data-svg]').forEach((el) => { el.innerHTML = svgIcon(el.dataset.svg); });
   const syncHash = () => {
-    const h = (location.hash || '#/inicio').replace(/^#\/?/, '').split('?')[0];
-    state.route = h || 'inicio';
+    state.transferDrawerOpen = false;
+    const h = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
+    state.route = h || (state.data?.usuario || state.guestMode ? 'selector' : 'login');
     if (state.route === 'envivo') {
       state.matchFilter = 'En vivo';
       state.activeMatchId = null;
     }
-    if (state.route === 'admin' && state.data?.usuario?.rol === 'admin') {
+    if ((state.route === 'admin' || state.route === 'admin-transfer') && state.data?.usuario?.rol === 'admin') {
       api('/admin/resumen').then((ad) => { state.adminData = ad; renderView(); });
     } else {
       renderView();
     }
   };
   window.addEventListener('hashchange', syncHash);
-  const h0 = (location.hash || '#/inicio').replace(/^#\/?/, '').split('?')[0];
-  state.route = h0 || 'inicio';
+  const h0 = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
+  state.route = h0 || 'login';
   cargarTodo();
 });

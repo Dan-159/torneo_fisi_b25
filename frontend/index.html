@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#00193F" />
+  <meta name="theme-color" content="#0B356B" />
   <title>Kchorros FC · TransferKchorros &amp; BetKchorros</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,9 +14,7 @@
   <script>
     try {
       var t = localStorage.getItem('torneo_theme');
-      if (t !== 'light' && t !== 'dark') {
-        t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      }
+      if (t !== 'light' && t !== 'dark') t = 'light';
       document.documentElement.setAttribute('data-theme', t);
     } catch (e) {}
   </script>
@@ -27,10 +25,10 @@
   <script src="/js/settings.js" defer></script>
 </head>
 <body>
-  <!-- Cabecera principal unificada estilo Transfermarkt (#00193F) -->
+  <!-- Cabecera principal (visible en BetKchorros) -->
   <header class="topbar kfc-topbar">
     <div class="topbar-in kfc-topbar-in">
-      <div class="brand-wrap kfc-brand" id="brand-home" role="button" tabindex="0" aria-label="Ir al portal Kchorros FC">
+      <div class="brand-wrap kfc-brand" id="brand-home" role="button" tabindex="0" aria-label="Volver al selector de portales Kchorros FC">
         <span class="kfc-crest" aria-hidden="true">KFC</span>
         <span class="brand-logo kfc-wordmark" id="brand-wordmark">KCHORROS<span class="kfc-wordmark-sub">FC</span></span>
       </div>
@@ -45,10 +43,10 @@
     </div>
   </header>
 
-  <!-- Subbarra de navegación del portal activo (TransferKchorros o BetKchorros) -->
+  <!-- Subbarra de navegación (visible en BetKchorros) -->
   <nav id="nav-desktop" class="kfc-subnav" aria-label="Navegación del portal"></nav>
 
-  <!-- Layout principal adaptable (Hub / TransferKchorros 2 columnas / BetKchorros 3 columnas) -->
+  <!-- Layout principal adaptable (Login / Selector / TransferKchorros con sidebar / BetKchorros 3 columnas) -->
   <div id="app-shell" class="bt-shell">
     <aside id="sidebar-left" class="bt-left" aria-label="Menú lateral"></aside>
     <main id="view" class="bt-center" aria-live="polite"></main>

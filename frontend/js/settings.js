@@ -10,7 +10,7 @@
     { id: 'auto', label: 'Automático', ic: 'settings' },
   ];
 
-  let preferencia = 'auto';
+  let preferencia = 'light';
   try {
     const guardado = localStorage.getItem(CLAVE);
     if (OPCIONES.some((o) => o.id === guardado)) preferencia = guardado;
@@ -20,7 +20,7 @@
     const tema = preferencia === 'auto' ? (sistemaOscuro.matches ? 'dark' : 'light') : preferencia;
     document.documentElement.setAttribute('data-theme', tema);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = tema === 'dark' ? '#12161e' : '#F04E00';
+    if (meta) meta.content = tema === 'dark' ? '#0B1220' : '#0B356B';
   }
 
   function elegir(valor) {
@@ -51,9 +51,12 @@
     });
   }
 
+  window.abrirConfiguracionTema = abrirConfiguracion;
   const boton = $('#btn-config');
-  boton.innerHTML = svgIcon('settings', 'ic-sm');
-  boton.onclick = abrirConfiguracion;
+  if (boton) {
+    boton.innerHTML = svgIcon('settings', 'ic-sm');
+    boton.onclick = abrirConfiguracion;
+  }
   sistemaOscuro.addEventListener('change', aplicar);
   aplicar();
 })();
